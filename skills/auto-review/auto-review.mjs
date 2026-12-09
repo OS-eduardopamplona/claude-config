@@ -21,6 +21,8 @@ const REPLY_MARKER = (kind) => `<!-- auto-review reply=${kind} -->`;
 const LEGEND = "<sub>Severity: 🔴 Blocker · 🟠 Major (both block) · 🟡 Minor · ⚪ Nit (author decides).</sub>";
 const RE_REQUEST = "Once you've addressed these, or replied in a thread where you disagree, re-request my review.";
 
+const isTime = (value) => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(value ?? "");
+
 const readJson = (file) => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : null);
 
 function markersOf(repo, number) {
@@ -30,7 +32,7 @@ function markersOf(repo, number) {
   ];
   return posts
     .filter((p) => p.user?.login === ME)
-    .flatMap((p) => [...String(p.body ?? "").matchAll(MARKER)].map((m) => ({ head: m[1], round: Number(m[2]), answered: m[3] ?? p.at })))
+    .flatMap((p) => [...String(p.body ?? "").matchAll(MARKER)].map((m) => ({ head: m[1], round: Number(m[2]), answered: isTime(m[3]) ? m[3] : p.at })))
     .sort((a, b) => a.round - b.round);
 }
 
@@ -210,6 +212,7 @@ function renderPlan(p) {
 function postArgs(args) {
   const i = args.indexOf("--requested");
   const requested = i < 0 || args[i + 1] === "-" ? null : args[i + 1];
+  if (requested && !isTime(requested)) throw new Error(`--requested must be an ISO timestamp, got "${requested}"`);
   return { dir: args.find((a, j) => !a.startsWith("--") && args[j - 1] !== "--requested"), requested, dry: args.includes("--dry-run") };
 }
 
