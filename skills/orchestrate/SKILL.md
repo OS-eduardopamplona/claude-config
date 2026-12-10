@@ -21,7 +21,7 @@ override the defaults here. Repo specifics (paths, CI, merge policy, Jira transi
   `own_initiative` cards instead.
 - After about 10 cross-session messages with no turn from Eduardo, the app holds further ones. Log the pending
   reaction and tell Eduardo; his next message releases them.
-- A CronCreate job expires 7 days after creation. Recreate it with the same prompt on the first tick on or after
+- A recurring CronCreate job expires 30 days after creation; its result gives the term. Recreate it with the same prompt on the first tick on or after
   `expires`, delete the old one, and update STATE.md.
 - A worker's turn-end note quotes only its first 400 characters. Its RESULT block is in its `<name>.md` in your family
   folder.
