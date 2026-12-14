@@ -76,14 +76,17 @@ Done when every pickable ticket has a worker or a card, or the gate stopped you.
 1. For every `working`, `in-review` and `paused` row, apply [pr-lifecycle.md](reference/pr-lifecycle.md).
    For each `skipped` row whose ticket is someone else's PR: when that PR merges and the ticket isn't Done, ask
    Eduardo whether to move it, and on his OK set the row to `done`.
-2. For every worker whose `<name>.md` carries a RESULT block newer than its row's `Checked`: check its `EVIDENCE` with
+2. Read the assignee of every working and in-review row's ticket in one JQL (key in (...)). A ticket now assigned to
+   someone other than Eduardo: tell its worker to hold (no push, no Jira change), set the row to `waiting-eduardo`, and
+   put it in the reply's first line.
+3. For every worker whose `<name>.md` carries a RESULT block newer than its row's `Checked`: check its `EVIDENCE` with
    one call (the PR, the named test run) before you record it. `done` without a merged PR stays `in-review`; `blocked`
    becomes `blocked` or `waiting-eduardo`; each `OPEN` line becomes a new unassigned sub-task (jira-conventions.md), a
    question you answer, or a question for Eduardo. Add one to `RESULTs since`.
-3. Run **Pickup** (cards only, on a cron turn).
-4. Run **Retro** when due.
-5. Reply with one line per row that changed, or one line in total.
-6. When every active row waits on a person or a queue (`waiting-eduardo`, a review approval, a PR slot) and two ticks
+4. Run **Pickup** (cards only, on a cron turn).
+5. Run **Retro** when due.
+6. Reply with one line per row that changed, or one line in total.
+7. When every active row waits on a person or a queue (`waiting-eduardo`, a review approval, a PR slot) and two ticks
    in a row changed nothing, recreate the tick cron hourly with the same prompt and note it in STATE.md; go back to
    every 15 minutes when a row moves or Eduardo types.
 
