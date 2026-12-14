@@ -32,9 +32,12 @@ override the defaults here. Repo specifics (paths, CI, merge policy, Jira transi
 2. Write STATE.md from [state.md](reference/state.md), with a row per sub-task. Write
    `side-session-notes/<own local_ id>/STATE.md` as one line pointing to it.
 3. CronCreate every 15 minutes with the prompt `Run the orchestrate skill's tick for <KEY>.`; record its id and expiry.
-4. When Eduardo wants continuous pickup, create an hourly scheduled task with the prompt
+4. Ask Eduardo once for a standing OK to archive each worker when its row reaches `done`, `dropped` or `skipped`, and
+   record his answer as a Decision. Under it, archive the worker on the tick its row ends; without it, ask per worker
+   at that tick.
+5. When Eduardo wants continuous pickup, create an hourly scheduled task with the prompt
    `Run the orchestrate skill's pickup for <KEY>.`; record its name.
-5. Run **Pickup**.
+6. Run **Pickup**.
 
 Done when every sub-task has a row, the cron is recorded, and every pickable ticket has a worker, a card, or a capacity
 line in the Log.
