@@ -30,14 +30,15 @@ Review 61. Eduardo's account `712020:fa0241f3-5314-4e06-8cf8-dd975bf1bb12`.
   `OutSystems.ModelExtensions`. Failed tasks: `az devops invoke --organization https://dev.azure.com/OutSystemsRD --area build --resource timeline --route-parameters project=ArtifactRepository buildId=<id> --api-version 7.1`,
   then `--resource logs ... logId=<id>`. Infra rerun:
   `az pipelines build queue --organization https://dev.azure.com/OutSystemsRD --project ArtifactRepository --definition-id 432 --branch <headRefName>`.
-- **Ready-PR cap:** at most `MAX_READY_PRS` PRs are ready at once (a repository variable, 40 when unset;
+- **Ready-PR cap:** at most `MAX_READY_PRS` PRs are ready at once (a repository variable, 50 when unset since #2314;
   `.github/workflows/pr-limit.yml`). A PR marked ready over the cap first drafts the most idle ready PR labeled
   `inactive` (24 h without a person's activity, `pr-inactive.yml`); with none to draft it goes back to draft itself,
   its build is canceled and its auto-merge is off. A draft gets no PR build
   (`pr.drafts: false`), so the worker validates it with a 432 build queued on its branch (the Infra rerun command).
   Once that build is green, while the cap is reached (`gh pr list --state open --limit 300 --json isDraft,author --jq '[.[]|select(.isDraft==false and (.author.login|test("dependabot")|not))]|length'`;
-  Dependabot's PRs don't count, and the default limit of 30 truncates the list), the worker adds the
-  `waiting-for-pr-slot` label instead of marking it ready. `pr-promote.yml` marks labeled drafts ready, oldest
+  Dependabot's PRs don't count, and the default limit of 30 truncates the list; count with that command only, since
+  a plain count of ready PRs includes Dependabot's), the worker adds the `waiting-for-pr-slot` label instead of
+  marking it ready. `pr-promote.yml` marks labeled drafts ready, oldest
   created first. Never apply `bypass-pr-limit` without Eduardo.
 - **Merge:** a draft can't carry auto-merge. The worker turns it on as soon as the PR is ready (promoted or marked),
   without waiting for CI, since auto-merge waits for the required checks itself; the orchestrator pings it on promotion.
