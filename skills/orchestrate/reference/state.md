@@ -38,7 +38,7 @@ retro removes superseded lines whose replacement has held for a week.
 | Status | Meaning | Leaves when |
 |---|---|---|
 | `queued` | pickable once capacity allows | Pickup starts a worker → `working` |
-| `held` | waits on a named blocker (a PR, a release) | the blocker clears → `queued` |
+| `held` | waits on a named blocker (a PR, a release) | the blocker clears → `queued`, or `working` when it already has a worker |
 | `skipped` | someone else's, or out of scope; Notes says why | Eduardo reverses it |
 | `working` | worker started, no PR yet | its PR appears → `in-review` |
 | `in-review` | PR open | merged → `done`; closed → `blocked` |

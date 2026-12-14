@@ -50,7 +50,8 @@ any older tick cron for `<KEY>` that `CronList` shows.
 A ticket is **pickable** when it is To Do, unassigned or Eduardo's, its row is `queued`, and no PR in any of the
 orchestration's repos has its key in the title (`gh pr list --repo <repo> --search "<SUBKEY> in:title" --state all`).
 First add a `queued` row for every To Do sub-task without one, and set each `held` row whose blocker cleared to
-`queued`.
+`queued`. A held row that already has a worker: SendMessage it to carry on and set the row to `working`; the tick
+watches blockers, since a worker's own watch stops once its session goes idle.
 
 0. **Orchestrator alive.** When you are the scheduled task, `get_session` the `Orchestrator` id. If it is not found,
    or the Log's newest `tick` line is over an hour old, say so as the first line of your reply ("<KEY> has no
