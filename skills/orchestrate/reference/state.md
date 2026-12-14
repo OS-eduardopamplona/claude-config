@@ -12,7 +12,7 @@ Orchestrator: <local_ id> since <date>. Family notes: side-session-notes/<local_
 Repos: <profile names from repos.md>
 Capacity: <n> local workers; cloud <environment | no>
 Tick cron: <id>, expires <date>. Pickup task: <name | none>
-Retro: last <ISO time>; RESULTs since: <n>
+Retro: last <ISO time>; RESULTs since: <n>; due <last + 6 h> once RESULTs since ≥ 1, or at 30
 
 ## Decisions
 - <YYYY-MM-DD>: "<Eduardo's words>" → <what it changes>
