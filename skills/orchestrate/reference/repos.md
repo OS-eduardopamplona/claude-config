@@ -18,6 +18,9 @@ Review 61. Eduardo's account `712020:fa0241f3-5314-4e06-8cf8-dd975bf1bb12`.
   - Work in a short worktree `C:\git\me-<n>` from `C:\git\OutSystems.ModelExtensions`; the app's worktree path is too
     long for GitVersion (LibGit2 "path too long").
   - Full `dotnet build` first.
+  - While STATE.md's Rules allow one build at a time, run locally only the tests your change touches (the new tests
+    and their classes, red and green); a wider regression run goes to a 432 build queued on your branch (the Infra
+    rerun command), not the machine.
   - Before each push: `dotnet format whitespace . --folder --exclude '**/Results/**' localpackages '**/bin/**' '**/obj/**'`.
   - Never commit `GitVersion.yml`.
 - **CI:** Azure pipeline, project ArtifactRepository, definition 432. Green when every Azure check passes, including
