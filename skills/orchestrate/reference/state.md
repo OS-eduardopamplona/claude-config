@@ -28,6 +28,9 @@ Retro: last <ISO time>; RESULTs since: <n>; due <last + 6 h> once RESULTs since 
 - <ISO time> <one line>
 ```
 
+Take every time you write from `date -u` run in the same command that writes it, and find a row by its ticket key,
+never by line number.
+
 ## Decisions
 
 Quote Eduardo's words and date them. A later decision that reverses one marks the old line `SUPERSEDED <date>`. The
