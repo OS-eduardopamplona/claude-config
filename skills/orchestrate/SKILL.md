@@ -89,8 +89,9 @@ Done when every pickable ticket has a worker or a card, or the gate stopped you.
    only, no ask. A decision waiting on Eduardo goes in the box when it parks; on the first tick of each day while any
    wait, one reply lists every waiting decision with its age, and the box asks the oldest.
 7. When every active row waits on a person or a queue (`waiting-eduardo`, a review approval, a PR slot) and two ticks
-   in a row changed nothing, recreate the tick cron hourly with the same prompt and note it in STATE.md; go back to
-   every 15 minutes when a row moves or Eduardo types.
+   in a row changed nothing, recreate the tick cron hourly with the same prompt and note it in STATE.md; after six
+   more quiet hourly ticks, recreate it every 4 hours (`<m> */4 * * *`); go back to every 15 minutes when a row moves
+   or Eduardo types.
 
 Done when every active row has this tick's `Checked` time and `Head`.
 
