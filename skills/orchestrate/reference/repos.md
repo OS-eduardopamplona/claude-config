@@ -11,6 +11,9 @@ Review 61. Eduardo's account `712020:fa0241f3-5314-4e06-8cf8-dd975bf1bb12`.
   dotnet process).
 - **Busy** for pickup: free RAM under 8 GB (`(Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB`), or,
   when STATE.md's Rules allow one build at a time, a `dotnet.exe` running ` build`, ` test` or `vstest.console`.
+- One build at a time: a worker whose ready PR waits on its reaction (a review thread, red CI) takes the slot first.
+  It writes `gate-<name>` in the family folder while it waits and deletes it when its build ends; any other worker's
+  waiter also waits while a `gate-*` file other than its own exists.
 
 ## OutSystems.ModelExtensions
 
