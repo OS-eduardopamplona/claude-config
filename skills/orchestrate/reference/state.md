@@ -1,17 +1,17 @@
 # STATE.md
 
-`~/.claude/orchestrations/<KEY>/STATE.md` is the orchestration's single source of truth. The orchestrator owns it; the
-pickup task may add rows' workers and Log lines. It holds the **current picture**: a cell says where a row stands now,
+`~/.claude/orchestrations/<KEY>/STATE.md` is the orchestration's single source of truth. Only the orchestrator writes
+it; slot runs report through their notes files. It holds the **current picture**: a cell says where a row stands now,
 never its history.
 
 ```markdown
 # <KEY> orchestration
 Updated: <ISO time>
 Goal: <the parent ticket's URL and what done means, one paragraph>
-Orchestrator: <local_ id> since <date>. Family notes: side-session-notes/<local_ id>/
+Orchestrator: <local_ id> since <date>. Family notes: <absolute path of the Start orchestrator's notes folder>
 Repos: <profile names from repos.md>
-Capacity: <n> local workers; cloud <environment | no>
-Tick cron: <id>, expires <date>. Pickup task: <name | none>
+Capacity: <n> slots, tasks <key>-slot-1…<n> on <model>; cloud <environment | no>
+Tick cron: <id> every <interval>, expires <date>, last tick <ISO time>. Keeper: <key>-keeper
 Retro: last <ISO time>; RESULTs since: <n>; due <last + 6 h> once RESULTs since ≥ 1, or at 30
 
 ## Decisions
@@ -40,7 +40,7 @@ retro removes superseded lines whose replacement has held for a week.
 
 | Status | Meaning | Leaves when |
 |---|---|---|
-| `queued` | pickable once capacity allows | Pickup starts a worker → `working` |
+| `queued` | pickable once a slot is free | Pickup runs a slot task → `working` |
 | `held` | waits on a named blocker (a PR, a release) | the blocker clears → `queued`, or `working` when it already has a worker |
 | `skipped` | someone else's, or out of scope; Notes says why | Eduardo reverses it |
 | `working` | worker started, no PR yet | its PR appears → `in-review` |
@@ -51,7 +51,8 @@ retro removes superseded lines whose replacement has held for a week.
 | `done` | PR merged, ticket Done | — |
 | `dropped` | discarded, with its reason | — |
 
-`PR` is `<repo>#<n>` for any repo other than the first in `Repos`. `Head` is the last-handled head sha, or `—` to force
+`Worker` is the worker's `local_` id, or `pending <slot task>` from the claim until the run's id comes back. `PR` is
+`<repo>#<n>` for any repo other than the first in `Repos`. `Head` is the last-handled head sha, or `—` to force
 the next tick to look. A cloud row's `Worker` is `<cloud session id> via <relay local_ id>`.
 
 ## Log

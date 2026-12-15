@@ -11,7 +11,8 @@ Apply to each `working`, `in-review` and `paused` row on every tick. The row's r
 - **PR:** `gh pr view <n> --repo <repo> --json state,isDraft,headRefOid,headRefName,mergeable,autoMergeRequest,reviewDecision,reviews`,
   `gh pr checks <n> --repo <repo>`, and unresolved review threads (`gh api graphql`, `pullRequest.reviewThreads` with
   `isResolved`, first comment's author and body).
-- **Worker:** `get_session` with its full `local_` id.
+- **Worker:** `get_session` with its full `local_` id. A slot run sends no turn-end note, so this read is how you
+  learn that its turn ended.
 
 Skip the row when `headRefOid` equals `Head`, it isn't CONFLICTING, and no review thread or CHANGES_REQUESTED review is
 newer than `Checked`. Pending checks skip CI only.
@@ -20,7 +21,7 @@ newer than `Checked`. Pending checks skip CI only.
 
 | PR state | Reaction |
 |---|---|
-| Opened | the worker binds it and turns on Auto-fix; if not, SendMessage it to |
+| Opened | the worker binds it and turns on Auto-fix; if it didn't, SendMessage it to; if its notes say the app refused, relay every reaction below yourself by SendMessage |
 | Green | `gh pr ready` if draft, or queue it per the profile's ready-PR cap; ticket → In Code Review; one PR-link comment per ticket; merge per the profile |
 | Promoted from a queue | the worker turns on auto-merge; the PR's fresh build is its CI from here |
 | Red, test failure | failing tests and their first error lines → the worker, verbatim |

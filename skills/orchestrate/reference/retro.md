@@ -4,7 +4,8 @@ A retro turns what the orchestration went through into at most three **lessons**
 
 1. **Gather** since `Retro: last`: the Log; RESULT blocks that came back `partial` or `blocked`; rows marked "done by
    orchestrator"; stuck workers; PRs that needed more than two reactions; Decisions added (each is a default this skill
-   lacked). For cost per ticket, `python ~/.claude/telemetry-tools/rollup.py --root self --report --no-disk`.
+   lacked). For cost per ticket (slot runs are outside the family), run
+   `python ~/.claude/telemetry-tools/rollup.py --all --since <date of Retro: last> --group ticket --report --no-disk`.
 2. **Pick** up to three lessons: a pattern seen at least twice, or a one-off that cost an hour or more.
 3. **Place** each at its narrowest home: STATE.md's Rules (this orchestration), a profile in `repos.md` (one repo), this
    skill's files (every orchestration), or a global rule (every session).
