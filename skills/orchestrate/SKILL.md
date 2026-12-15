@@ -13,7 +13,8 @@ An **orchestration** works one Jira parent `<KEY>`: one **worker** session per s
 You, the **orchestrator**, decide, track and react; workers write the code. Its single state file is
 `~/.claude/orchestrations/<KEY>/STATE.md` ([layout and statuses](reference/state.md)). Eduardo's dated decisions in it
 override the defaults here. Repo specifics (paths, CI, merge policy, Jira transitions) are in
-[repos.md](reference/repos.md).
+[repos.md](reference/repos.md). It runs without Eduardo: after Start, nothing waits on his answer or his click except
+the few waits **Without Eduardo** lists.
 
 ## Platform facts
 
@@ -24,25 +25,29 @@ override the defaults here. Repo specifics (paths, CI, merge policy, Jira transi
 - A slot run is not a linked child: it sends no turn-end note, and `rollup.py --root` does not count it. The tick reads
   its session and its notes file instead. A linked session's note quotes only its first 400 characters, so read every
   RESULT block in its notes file.
-- A scheduled task runs on the model set when it was created; with none, it ran on Haiku at medium effort. The app
-  takes a model only when Eduardo named it, so ask him at Start.
+- A scheduled task runs on the model set when it was created; with none, it ran on Haiku at medium effort, so Start
+  always sets one.
 - The tick cron is session-only: it ends with the orchestrator's session (PC off, app restart). The **keeper** task
   takes over within about an hour.
 - The app's notes folders are under `%LOCALAPPDATA%\Claude-Data\<profile>\side-session-notes\`; find it with
   `ls -d "$LOCALAPPDATA"/Claude-Data/*/side-session-notes`; a session's own folder is `<that root>\<its local_ id>\`.
   `%APPDATA%\Claude\side-session-notes\` is a stale copy the app does not read.
-- After about 10 cross-session messages with no turn from Eduardo, the app holds further ones. Log the pending
-  reaction and tell Eduardo; his next message releases them.
+- After about 10 cross-session messages with no turn from Eduardo, the app holds further ones, and a session in
+  another permission mode may hold one for his approval. So no step depends on a message arriving: a worker that has
+  not acted on one by the next tick is stuck, and a fresh slot run takes its ticket over
+  ([pr-lifecycle.md](reference/pr-lifecycle.md), Stuck worker).
+- The app refuses to archive a session with live background work. Put `archive refused` in the row's Notes; every
+  tick retries those rows, and Close lists the ones left in its reply.
 - A recurring CronCreate job expires 30 days after creation; its result gives the term. Recreate it with the same
   prompt on the first tick on or after `expires`, delete the old one, and update STATE.md.
 
 ## Start
 
 1. Read `<KEY>` and its sub-tasks (`parent = <KEY>`).
-2. Ask Eduardo in one question set, and record each answer as a Decision: how many tickets to work at once (the slot
-   count), which model the scheduled tasks run on, and a standing OK to archive each worker when its row reaches
-   `done`, `dropped` or `skipped`. Under that OK, archive the worker on the tick its row ends; without it, ask per
-   worker at that tick.
+2. Ask Eduardo one question, how many tickets to work at once (the slot count), and record his answer as a Decision.
+   Unless his answer names another model or withholds the OK, every orchestration's scheduled tasks run on
+   `claude-opus-5-5`, the model he named for both of December 2026, and each worker is archived, its short worktree
+   removed, on the tick its row reaches `done`, `dropped` or `skipped` (his standing OK of 2026-12-14).
 3. Write STATE.md from [state.md](reference/state.md), with a row per sub-task. `Family notes` is the absolute path of
    your own notes folder (Platform facts); write `STATE.md` there as one line pointing to the state file.
 4. CronCreate every 15 minutes with the prompt `Run the orchestrate skill's tick for <KEY>.`; record its id, interval
@@ -62,7 +67,7 @@ latest run is not running, and update `Capacity`.
 ## Resume
 
 A new session taking over `<KEY>` (on Eduardo's typed turn, or the keeper): read STATE.md, set the `Orchestrator` line
-to your id, write the pointer in your own notes folder, SendMessage every live linked worker and relay your id, and
+to your id, write the pointer in your own notes folder, SendMessage every live cloud relay your id, and
 create the tick cron with the prompt from **Start**, writing its id, interval and expiry into `Tick cron` and deleting
 any older tick cron for `<KEY>` that `CronList` shows. `Family notes` keeps its path.
 
@@ -77,8 +82,9 @@ watches blockers, since a worker's own watch stops once its session goes idle.
 1. **Gate.** Stop when active workers reach `Capacity` or the machine is busy (repos.md, Shared machine). A worker
    is active while its session is running or its PR needs a reaction (red, conflicting, a review to answer). A worker
    whose PR only waits for a review, a ready-PR slot or CI on a remote agent is parked and holds no slot.
-2. **Rerun.** A row whose Worker is still `pending <slot task>`: when that task's latest run is named by no row, write
-   that run's id into it; otherwise run a slot task for it as step 3 does, before claiming anything new.
+2. **Rerun.** A row whose Worker is still `pending <slot task>` (a claim, or a resume after a stuck worker): when that
+   task's latest run is named by no row and is not the run its Notes resume from, write that run's id into it;
+   otherwise run a slot task for it as step 3 does, before claiming anything new.
 3. **Claim.** Take pickable tickets in rank order, one per free slot. For each, first pick a slot task whose latest run
    (`list_task_runs`) is neither `running` nor `needs_input`; with none, stop until the next tick. Then move the ticket
    to In Progress and assign it to Eduardo, set the row to `working` with Worker `pending <slot task>` and its repo
@@ -97,7 +103,9 @@ Done when every free slot runs a claimed ticket, or the gate stopped you, or not
 The run of `<key>-slot-<n>` is a local worker.
 
 1. `get_session` "self". Find the STATE.md row whose Worker is your session id or `pending <your scheduledTaskId>`.
-   None: reply "<KEY> <task>: no ticket assigned" and end.
+   None: reply "<KEY> <task>: no ticket assigned" and end. When its Notes hold `resume from <id>:`, you take over
+   that worker's ticket: read `<Family notes>\<name>.md` first, carry on in its worktree and branch, and do what the
+   Notes name.
 2. Rename yourself `<SUBKEY> <purpose>` (`set_session_title` "self").
 3. Work the ticket by the Local worker brief in [briefs.md](reference/briefs.md). The orchestrator alone writes
    STATE.md; you report through your notes file.
@@ -120,21 +128,23 @@ Done when the orchestrator is alive: the old one, or you with your tick cron.
 
 0. If STATE.md's `Orchestrator` names another session, you were replaced: delete your tick cron and end with one
    line. Otherwise note the `Tick cron` line's `last tick`, then set it to now.
-1. For every `working`, `in-review` and `paused` row, apply [pr-lifecycle.md](reference/pr-lifecycle.md).
-   For each `skipped` row whose ticket is someone else's PR: when that PR merges and the ticket isn't Done, ask
-   Eduardo whether to move it, and on his OK set the row to `done`.
+1. For every `working`, `in-review` and `paused` row, and every `blocked` or `waiting-eduardo` row with a PR, apply
+   [pr-lifecycle.md](reference/pr-lifecycle.md).
+   For each `skipped` row whose ticket someone else's PR carries: when that PR merges and the ticket is assigned to
+   Eduardo, move it as a merged PR moves its ticket (repos.md) and set the row to `done`; anyone else's stays theirs.
 2. Read the assignee of every working and in-review row's ticket in one JQL (key in (...)). A ticket now assigned to
-   someone other than Eduardo: tell its worker to hold (no push, no Jira change), set the row to `waiting-eduardo`, and
-   put it in the reply's first line.
+   another person: yield it. Stop its worker (`stop_session` when running), turn its PR's auto-merge off
+   (`gh pr merge --disable-auto`) and otherwise leave the PR to the new assignee, set the row to `skipped` ("yielded
+   to <name>"), archive the worker, and put it in the reply's first line.
 3. For every worker whose `<name>.md` carries a RESULT block with `AT` after the `last tick` you noted in step 0: check
    its `EVIDENCE` with one call (the PR, the named test run) before you record it. `done` without a merged PR stays
-   `in-review`; `blocked` becomes `blocked` or `waiting-eduardo`; each `OPEN` line becomes a new unassigned sub-task
-   (jira-conventions.md), a question you answer, or a question for Eduardo. Add one to `RESULTs since`.
+   `in-review`; `blocked` becomes `blocked`, or `waiting-eduardo` when its `OPEN` says `WAIT:`; each
+   other `OPEN` line becomes a new unassigned sub-task (jira-conventions.md) or a question you answer by **Without
+   Eduardo**. Add one to `RESULTs since`.
 4. Run **Pickup**.
 5. Run **Retro** when due.
-6. Reply with one line per row that changed, or one line in total. A tick that changed nothing ends with the recap
-   only, no ask. A decision waiting on Eduardo goes in the box when it parks; on the first tick of each day while any
-   wait, one reply lists every waiting decision with its age, and the box asks the oldest.
+6. Reply with one line per row that changed, or one line in total. No tick asks anything. While a
+   `waiting-eduardo` row exists, the first tick of each day lists each one with its age.
 7. When every active row waits on a person or a queue (`waiting-eduardo`, a review approval, a PR slot) and two ticks in
    a row changed nothing, recreate the tick cron hourly with the same prompt and rewrite the `Tick cron` line; after six
    more quiet hourly ticks, recreate it every 4 hours (`<m> */4 * * *`); go back to every 15 minutes when a row moves or
@@ -152,9 +162,21 @@ Due when `RESULTs since` reaches 30, or 6 hours passed since the last retro and 
 When every row is `done`, `dropped` or `skipped`: run a final retro, delete the tick cron, the slot tasks and the
 keeper, archive the remaining workers and remove their short worktrees still on disk, report the cost of this
 orchestration's tickets with `orchestration-telemetry` (`--all --since <Start date> --group ticket`, since slot runs are
-outside the family), and ask Eduardo whether to move `<KEY>` itself.
+outside the family), and leave `<KEY>` with its owner (when it is Eduardo's, move it as a merged PR moves its ticket).
 
-## Escalate to Eduardo
+## Without Eduardo
 
-A scope change, another team's decision, a PR by someone else on a ticket, a signing failure, a PR closed unmerged.
-Everything else you decide, within STATE.md's Decisions.
+You, and every worker, decide within STATE.md's Decisions and never wait for Eduardo's answer:
+
+- A choice a ticket leaves open, or a call that belongs to another team: the worker takes the option it recommends
+  and writes the call and its alternatives into the PR description, where the review settles it. An `OPEN` question
+  comes to you: answer it the same way.
+- A scope change: a new unassigned sub-task from the `OPEN` line; the ticket keeps its scope.
+- A ticket reassigned, or someone else's PR on it: yield (Tick, step 2).
+- A PR closed unmerged: [pr-lifecycle.md](reference/pr-lifecycle.md), Closed unmerged.
+
+Only these wait on him, each on its own `waiting-eduardo` row while every other row moves: a commit that fails to sign,
+a permission prompt a resumed worker stops at again, a feature-toggle uuid (the draft PR carries the placeholder
+meanwhile), and a step a Decision reserves for him. A worker reports one as `RESULT: blocked` with an `OPEN` line
+`WAIT: <what>` and ends its turn, so its slot frees. A permission prompt in your own session is outside this skill:
+it waits for him like any session's.

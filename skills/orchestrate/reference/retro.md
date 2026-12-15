@@ -10,8 +10,9 @@ A retro turns what the orchestration went through into at most three **lessons**
 3. **Place** each at its narrowest home: STATE.md's Rules (this orchestration), a profile in `repos.md` (one repo), this
    skill's files (every orchestration), or a global rule (every session).
 4. **Propose** in `~/.claude/orchestrations/<KEY>/retro-<YYYY-MM-DD>.md`: per lesson, the evidence (tickets, Log lines)
-   and the exact edit. Tell Eduardo in one line with the path. Apply on his OK; a cron turn only proposes. An edit to
-   a skill or rule follows `personal-config-sync`.
+   and the exact edit. Apply a lesson for STATE.md's Rules at once and log it. A lesson for `repos.md`, this skill or
+   a global rule stays a proposal, named once in the reply with its path; no tick asks about it, and applying it on
+   his word follows `personal-config-sync`.
 5. **Prune** STATE.md: delete Log lines up to this retro, keeping only ones that still explain an open row; cut Notes
    to the current picture; drop superseded Decisions that held a week.
 6. Reset `Retro:` to now and `RESULTs since: 0`.

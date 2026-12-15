@@ -42,12 +42,12 @@ retro removes superseded lines whose replacement has held for a week.
 |---|---|---|
 | `queued` | pickable once a slot is free | Pickup runs a slot task → `working` |
 | `held` | waits on a named blocker (a PR, a release) | the blocker clears → `queued`, or `working` when it already has a worker |
-| `skipped` | someone else's, or out of scope; Notes says why | Eduardo reverses it |
+| `skipped` | someone else's, or out of scope; Notes says why | Eduardo reverses it, or the PR that took it merges while the ticket is his → `done` |
 | `working` | worker started, no PR yet | its PR appears → `in-review` |
-| `in-review` | PR open | merged → `done`; closed → `blocked` |
+| `in-review` | PR open | merged → `done`; closed by someone other than the worker or Eduardo → `dropped` (pr-lifecycle.md) |
 | `paused` | worker stopped by a decision | the decision lifts → back to its previous status |
-| `waiting-eduardo` | needs Eduardo; every other row keeps moving | he answers |
-| `blocked` | worker reported `blocked`, or the PR closed unmerged | the cause is fixed |
+| `waiting-eduardo` | a wait SKILL.md's **Without Eduardo** lists; every other row keeps moving | he acts |
+| `blocked` | worker reported `blocked` on a named cause | the cause is fixed |
 | `done` | PR merged, ticket Done | — |
 | `dropped` | discarded, with its reason | — |
 
