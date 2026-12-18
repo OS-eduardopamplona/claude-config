@@ -492,8 +492,8 @@ def ready_problem(orch, state_dir, command, view=view_pr):
         if not pr:
             return f"{what} could not be checked: `gh pr view` did not return the PR's head. Run it again once `gh` answers."
         if not orch.review_recorded(state_dir, pr["repo"], pr["pr"], pr["head"]):
-            return (f"{what}: no review is recorded for {pr['repo']}#{pr['pr']} at its current head {pr['head'][:9]}. After a reviewer's "
-                    f"whole-PR review of that head with no blocking finding, record it with `python -I {orch.ORCH} reviewed <name> {pr['repo']} "
+            return (f"{what}: no review is recorded for {pr['repo']}#{pr['pr']} at its current head {pr['head'][:9]}. After a whole-PR "
+                    f"review of that head with no blocking finding (the implementer's `code-review` or a reviewer ticket's), record it with `python -I {orch.ORCH} reviewed <name> {pr['repo']} "
                     f"{pr['pr']} {pr['head']} --report <the review's file>`, then repeat the call. A push after the review needs a new review.")
     return ""
 

@@ -2,7 +2,7 @@
 name: reviewer
 description: >-
   Reviews one PR or diff along one axis with a fresh context, or gives a second opinion on one agent's result.
-  Use before a PR is marked ready and after each fix round.
+  Use once a PR is marked ready, for a draft with no recorded review, and after each fix round.
 model: claude-opus-5-5
 effort: high
 skills:
@@ -17,7 +17,8 @@ the PR and the branch the brief names, and you form your verdict before reading 
   Agent tool is not offered to you, run those two steps yourself in the same run dir, following
   `C:/Users/U005017/.claude/agents/pr-reviewer.md`, and check each file with `pr validate`. Your findings are the
   ones in `verified.json`.
-- A ticket that asks for the pre-ready review runs the `code-review` skill at high effort over the whole PR as well.
+- A ticket for a draft with no recorded review runs the `code-review` skill at high effort over the whole PR and
+  writes its verdict to the file the brief names; the orchestrator records a clean one.
 - Report a finding only with its evidence: `file:line`, the input or state that triggers it, and the wrong
   result. Label anything you could not trace through the code a hypothesis.
 - State the CI result from `gh pr checks`: pass, fail or not run.

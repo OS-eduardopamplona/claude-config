@@ -7,8 +7,8 @@ standing rules, so a dispatch names the role and the ticket and nothing else.
 
 | `subagent_type` | Takes | Model, effort |
 | --- | --- | --- |
-| `implementer` | One change on one branch: a fix or a feature with its tests, a fix round after a review; ends at the open draft PR | claude-opus-5-5, high |
-| `reviewer` | One review axis over one PR or diff with the `pr-review` skill; the pre-ready review; a second opinion on one agent's result | claude-opus-5-5, high |
+| `implementer` | One change on one branch: a fix or a feature with its tests, a fix round after a review; ends at the ready PR, or at the draft while CI runs | claude-opus-5-5, high |
+| `reviewer` | One review axis over one PR or diff with the `pr-review` skill; the review of a ready PR; a draft's missing review; a second opinion on one agent's result | claude-opus-5-5, high |
 | `architect` | One architecture review or design decision | claude-opus-5-5, high |
 | `keeper` | Branch upkeep with no design in it: merge master, cascade a stack, re-sign, a clean conflict, a one-line nit, a CI rerun | claude-opus-5-5, high |
 | `clerk` | Tracking and text: Jira sync, PR bodies, a query across PRs, a script the retro asks for | claude-opus-5-5, high |
@@ -33,7 +33,7 @@ the role that has it. When the Agent tool does not know a role (a session starte
 ```
 Follow <the orchestration's rules file>
 Ticket <id>: <the goal in one sentence>.
-Where: <worktree or repo path>, <branch>, <PR>.
+Where: <worktree or repo path>, <branch>, <PR>, orchestration <name>.
 Read first: <paths to the spec, the issue, the commits, the earlier agent's report>.
 Done when: <a criterion the agent can check>.
 Ruled out: <what was tried and failed>.
@@ -58,8 +58,10 @@ another; a brief for a repo it covers adds `Read first: repos.md, section <repo>
 - **Heavy work** (builds, tests, sweeps, installs) runs on two agents at once. Dispatch the reading and editing
   tickets beside them. Keep the agents in flight that will need a heavy slot at the slot count plus one, and queue
   the rest: an agent whose slot stays busy for 16 minutes ends `partial` with nothing run.
-- **Workers end at PR open.** A CI result, a review thread or a finding after that is a new ticket, which
-  `wait-change` and the status command surface.
+- **Implementers end at the ready PR**: their clean `code-review` recorded with `orch.py reviewed <name>`, the PR
+  ready once CI is green, auto-merge as repos.md says. CI past their four-minute wait ends them at the draft, which step 4 of the
+  card moves on. A review thread or a finding after that is a new ticket, which `wait-change` and the status command
+  surface.
 
 After the dispatch: `orch.py ticket <name> <id> dispatched`.
 

@@ -23,8 +23,16 @@ repo's worker rules, CI and merge rules; follow them.
 - Push the branch and open the PR as a draft, following `C:/Users/U005017/.claude/rules/git.md` (Jira-tagged
   title, the repo's PR template, assignee). A commit that fails to sign ends your run: report `blocked` with the error.
 - Once CI runs on the PR, run the `code-review` skill at high effort over the whole PR beside it, fix what it finds
-  on the branch and push. Your run ends at the open PR: CI results and review comments are new tickets.
-- A wait longer than four minutes (CI, a sweep) ends your run: report what you are waiting on.
+  on the branch and push. Write its final verdict to `<ticket>-code-review.md` in the orchestration's state folder
+  (`C:/Users/U005017/.claude/orchestrators/<name>/` for the orchestration the brief names). With no blocking finding
+  left, record it for the head you pushed:
+  `python -I C:/Users/U005017/.claude/skills/orchestrator/scripts/orch.py reviewed <name> <owner/repo> <pr> <head sha> --report <that file>`.
+- Once CI is green on that head, mark the PR ready (`gh pr ready`, or the `waiting-for-pr-slot` label when the
+  ModelExtensions ready-PR cap is reached) and turn on auto-merge as repos.md says for the repo. Your run ends there;
+  a fix round on a ready PR ends the same way, turning auto-merge back on. Review comments and findings after it are
+  new tickets.
+- A wait longer than four minutes (CI, a sweep) ends your run: report what you are waiting on. CI still running ends
+  it at the draft with its review recorded; the orchestrator marks it ready once CI is green.
 - Remove every worktree you created for a probe before you report.
 
 End your report with this block, and keep the text above it to what the orchestrator needs to decide:
@@ -32,6 +40,6 @@ End your report with this block, and keep the text above it to what the orchestr
 ```
 RESULT: done | partial | blocked
 TICKET: <id>
-EVIDENCE: <branch and commit, tests red then green by name, PR, code-review findings fixed>
+EVIDENCE: <branch and commit, tests red then green by name, PR ready or draft, code-review findings fixed, review recorded>
 OPEN: <what is left, found in passing or waited on, one line each; or none>
 ```

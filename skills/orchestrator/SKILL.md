@@ -85,8 +85,9 @@ server, and the state on disk is what the next session resumes from.
 ## 3. Tick
 
 A tick starts on the cron's prompt, an agent's completion notice, a `wait-change` wake, or Eduardo's message. The
-role card holds its steps: status, Jira seeding, check and record what came back, dispatch until nothing
-dispatchable is queued, retro when it is due, the watcher, and the board that is every tick's reply.
+role card holds its steps: status, Jira seeding, check and record what came back, move green drafts to ready,
+dispatch until nothing dispatchable is queued, retro when it is due, the watcher, and the board that is every tick's
+reply.
 [reference/dispatch.md](reference/dispatch.md) has the roles and the brief shape; read it before your first dispatch.
 
 ## Restart
@@ -129,12 +130,18 @@ once.
 
 ## A PR's path
 
-1. An implementer ticket ends at the open draft PR, with the whole-PR `code-review` at high effort run beside CI and
-   its findings fixed.
-2. CI turning red, a review thread or a reviewer's finding is a new ticket (implementer for a fix, keeper for upkeep).
-3. Before `gh pr ready`, a reviewer ticket reviews the current head with the `pr-review` skill; with nothing blocking,
-   record it with `orch.py reviewed`. Then mark it ready, or label it `waiting-for-pr-slot` when the ModelExtensions
-   cap is reached, and turn on auto-merge as [reference/repos.md](reference/repos.md) says for the repo.
+1. An implementer ticket opens the PR as a draft, runs the whole-PR `code-review` at high effort beside CI and fixes
+   its findings. With nothing blocking, it records that review with `orch.py reviewed`, and once CI is green it marks
+   the PR ready (or labels it `waiting-for-pr-slot` when the ModelExtensions cap is reached) and turns on auto-merge
+   as [reference/repos.md](reference/repos.md) says for the repo. CI still running past its four-minute wait ends the
+   ticket at the draft, its review recorded.
+2. Every tick, a draft of the orchestration with green CI goes ready now, with auto-merge as repos.md says. The hook
+   refuses `gh pr ready` while no review is recorded for the current head: that draft gets a reviewer ticket for a
+   whole-PR `code-review` at high effort, and you record its clean verdict with `orch.py reviewed`.
+3. Once the PR is ready, a reviewer ticket reviews it with the `pr-review` skill. Minor findings are a review-response
+   round on the ready PR. A blocking finding turns auto-merge off (`gh pr merge <n> --disable-auto`) until its fix
+   round lands; that round's implementer turns it back on.
+4. CI turning red or a review thread is a new ticket (implementer for a fix, keeper for upkeep).
 
 ## Window budget
 

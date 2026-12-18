@@ -1,7 +1,7 @@
 # Repo profiles
 
-The default rules file every brief opens with (`orch.py on --rules`): a role reads the section of its repo before its
-first command.
+The default rules file every brief opens with (`orch.py on --rules`): a role reads the shared sections and the section
+of its repo before its first command.
 
 ## Jira RDMST
 
@@ -16,6 +16,12 @@ Review 61. Eduardo's account `712020:fa0241f3-5314-4e06-8cf8-dd975bf1bb12`. Issu
 - Each worker builds locally: the full `dotnet build -m:3` once, then only the tests its change touches, by
   `--filter`. The full suite and every wider regression run go to the PR pipeline.
 - Heavy work (builds, tests, sweeps) runs on two agents at once; [dispatch.md](dispatch.md) says how to queue the rest.
+
+## Ready and auto-merge
+
+- A PR goes ready once its CI is green and a whole-PR review of its head is recorded (`orch.py reviewed`).
+- Auto-merge goes on only for a PR whose base is the repo's default branch. A PR stacked on another PR (someone
+  else's, or one of a stack) is marked ready only.
 
 ## OutSystems.ModelExtensions
 
