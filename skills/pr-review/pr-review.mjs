@@ -11,6 +11,19 @@ export const REPOS = {
   "OutSystems/OutSystems.ModelExtensions": { clone: "C:/git/OutSystems.ModelExtensions", worktree: "C:/git/ar-mx" },
   "OutSystems/OutSystems.ModelQL": { clone: "C:/git/OutSystems.ModelQL", worktree: "C:/git/ar-mql" },
 };
+export const ORG = "OutSystems";
+export function repoConfig(repo) {
+  if (REPOS[repo]) return REPOS[repo];
+  const [owner, name] = repo.split("/");
+  if (owner !== ORG || !name) return null;
+  const key = name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  return { clone: `C:/git/ar-clone-${key}`, worktree: `C:/git/ar-${key}`, derived: true };
+}
+function ensureClone(repo) {
+  const { clone } = repoConfig(repo);
+  if (fs.existsSync(path.join(clone, ".git"))) return;
+  run("gh", ["repo", "clone", repo, clone, "--", "--filter=blob:none", "--quiet"]);
+}
 export const RUNS = path.join(os.homedir(), ".claude", "pr-review", "runs");
 export const FOOTER = "— Automated review by Claude";
 export const SEVERITY = {
@@ -43,7 +56,7 @@ const split = (full) => {
 
 export function parsePrArg(arg) {
   const m = /^([\w.-]+\/[\w.-]+)#(\d+)$/.exec(arg) ?? /github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/.exec(arg);
-  if (!m || !REPOS[m[1]]) throw new Error(`not a reviewed repository's PR: ${arg}`);
+  if (!m || !repoConfig(m[1])) throw new Error(`not a reviewed repository's PR: ${arg}`);
   return { repo: m[1], number: Number(m[2]) };
 }
 
@@ -142,8 +155,9 @@ function changedFiles(clone, mergeBase, head) {
 
 function preparePr(arg, round, lastHead, { deep, slot }) {
   const { repo, number } = parsePrArg(arg);
-  const { clone } = REPOS[repo];
-  const worktree = REPOS[repo].worktree + slot;
+  ensureClone(repo);
+  const { clone, worktree: worktreeBase } = repoConfig(repo);
+  const worktree = worktreeBase + slot;
   const pr = ghJson("pr", "view", String(number), "-R", repo, "--json", "number,title,url,body,author,headRefOid,headRefName,baseRefName,commits");
   const head = fetchPr(clone, number, pr.baseRefName);
   if (head !== pr.headRefOid) throw new Error(`fetched ${short(head)} but the PR's head is ${short(pr.headRefOid)}; rerun`);

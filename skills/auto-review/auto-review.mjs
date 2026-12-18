@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { ME, REPOS, FOOTER, SEVERITY, gh, ghJson, ghPaged, short, parsePrArg, validateVerdict } from "../pr-review/pr-review.mjs";
+import { ME, ORG, FOOTER, SEVERITY, gh, ghJson, ghPaged, short, parsePrArg, validateVerdict } from "../pr-review/pr-review.mjs";
 
 const HOME = path.join(os.homedir(), ".claude", "auto-review");
 const LOCK = path.join(HOME, "lock.json");
@@ -46,7 +46,7 @@ function lastRequestOf(repo, number) {
 
 function searchRequested() {
   const since = new Date(Date.now() - STALE_DAYS * 864e5).toISOString().slice(0, 10);
-  const prs = ghJson("search", "prs", "--state", "open", ...Object.keys(REPOS).flatMap((r) => ["--repo", r]), "--json", "number,repository,isDraft,author,updatedAt", "--limit", String(SEARCH_LIMIT), "--", "user-review-requested:@me", "draft:false", `updated:>=${since}`, `-author:${ME}`, "-author:app/dependabot", "-author:app/github-actions");
+  const prs = ghJson("search", "prs", "--state", "open", "--owner", ORG, "--json", "number,repository,isDraft,author,updatedAt", "--limit", String(SEARCH_LIMIT), "--", "user-review-requested:@me", "draft:false", "archived:false", `updated:>=${since}`, `-author:${ME}`, "-author:app/dependabot", "-author:app/github-actions");
   if (prs.length >= SEARCH_LIMIT) console.error(`search hit its limit of ${SEARCH_LIMIT}: PRs past it are not seen`);
   return prs.filter((p) => !p.isDraft && !p.author?.is_bot && !String(p.author?.login).startsWith("app/"));
 }

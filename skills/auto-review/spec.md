@@ -17,7 +17,9 @@ Derived from Ruben's, Francisco's and Nuno's reviewers and the RDMST-5044 loop r
   (`40 8-19 * * 1-5`), on Sonnet with bypass permissions, which the reviewer agent inherits.
 - A pass reviews due PRs **one at a time**, at most 4, then exits. The lock is `lock.json` (token + time), renewed
   before each PR, lapsing 3 hours after its last renewal. A pass that finds it held exits.
-- **Due**: an open, non-draft PR in Model, ModelExtensions or ModelQL, not by Eduardo or a bot, updated in the last 7
+- **Due**: an open, non-draft PR in any non-archived repo of the OutSystems org (search `--owner OutSystems`; Model,
+  ModelExtensions and ModelQL use their fixed clones, any other repo is cloned on first sight, blobless, to
+  `C:/git/ar-clone-<name>` with worktree `C:/git/ar-<name>`, see `repoConfig` in `pr-review.mjs`), not by Eduardo or a bot, updated in the last 7
   days, that requests Eduardo by name (`user-review-requested:@me`; a pick from model-team's auto-assignment counts,
   a model-team request that picked others does not), and either has no round yet or has a `review_requested` event for
   Eduardo newer than the request its last round answered. Pushes alone never make a PR due; a re-request does, on a new
