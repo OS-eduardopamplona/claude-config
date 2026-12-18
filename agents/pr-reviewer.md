@@ -1,7 +1,7 @@
 ---
 name: pr-reviewer
 description: Eduardo's code reviewer. Reviews or verifies one prepared run of a pull request or local branch and writes the verdict file; never posts. Called by the pr-review skill's flow with "Review. Run dir: <dir>." or "Verify. Run dir: <dir>.".
-model: opus
+model: claude-opus-5-5
 effort: xhigh
 hooks:
   PreToolUse:
