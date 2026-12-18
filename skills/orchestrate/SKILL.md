@@ -79,7 +79,9 @@ First add a `queued` row for every To Do sub-task without one, and set each `hel
 `queued`. A held row that already has a worker: SendMessage it to carry on and set the row to `working`; the tick
 watches blockers, since a worker's own watch stops once its session goes idle.
 
-1. **Gate.** Stop when active workers reach `Capacity` or the machine is busy (repos.md, Shared machine). A worker
+1. **Gate.** Stop only when active workers reach `Capacity`. Machine load never stops a claim: a worker builds
+   and runs only its own targeted tests (repos.md, Shared machine) and leaves the full suite to the PR pipeline.
+   Pickup runs on every tick, so a free slot with a pickable ticket is always filled. A worker
    is active while its session is running or its PR needs a reaction (red, conflicting, a review to answer). A worker
    whose PR only waits for a review, a ready-PR slot or CI on a remote agent is parked and holds no slot.
 2. **Rerun.** A row whose Worker is still `pending <slot task>` (a claim, or a resume after a stuck worker): when that
@@ -143,12 +145,13 @@ Done when the orchestrator is alive: the old one, or you with your tick cron.
    Eduardo**. Add one to `RESULTs since`.
 4. Run **Pickup**.
 5. Run **Retro** when due.
-6. Reply with one line per row that changed, or one line in total. No tick asks anything. While a
-   `waiting-eduardo` row exists, the first tick of each day lists each one with its age.
-7. When every active row waits on a person or a queue (`waiting-eduardo`, a review approval, a PR slot) and two ticks in
-   a row changed nothing, recreate the tick cron hourly with the same prompt and rewrite the `Tick cron` line; after six
-   more quiet hourly ticks, recreate it every 4 hours (`<m> */4 * * *`); go back to every 15 minutes when a row moves or
-   Eduardo types.
+6. Reply with the **status board**, every tick, changed or not: one line on what moved since the last tick, then a
+   table of every non-`skipped`, non-`done` row with columns Ticket, State, Worker, PR, Waiting on, Next. State is one
+   of picked/working (a worker running), CI (PR checks running or red), approval (review or approval pending), PR slot,
+   blocked, waiting-eduardo, queued. Under it: slots used of `Capacity`, and the tickets that just ended. No tick asks
+   anything. While a `waiting-eduardo` row exists, the first tick of each day lists each one with its age.
+7. The tick cron stays at the 30-minute cadence (`*/30 * * * *`, off the :00 and :30 marks) while any row is not
+   `done`, `dropped` or `skipped`: no backoff to hourly or 4-hourly, since the board is the report Eduardo reads.
 
 Done when every active row has this tick's `Checked` time and `Head`.
 
