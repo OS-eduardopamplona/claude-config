@@ -21,10 +21,16 @@ next compaction.
    | waiting-eduardo, blocked | Has Eduardo seen every question? | One message to Eduardo with all of them |
    | workarounds: rule lines, retries, guards and reruns added since the last retro | Which friction did agents work around instead of removing? | A cause-fix ticket for each, in the repo that holds the cause |
 
-3. Choose at most three changes, the ones the counts make largest. Make each in its file: a one-line edit to a
+3. Dispatch one prober ticket that diffs this fork against upstream: `skills/orchestrator/**` and the role agents of
+   [NunoRego/claude-config](https://github.com/NunoRego/claude-config) at its latest `master` against the commit the
+   last retro pulled from (`0daf664` until one did), read with `gh api repos/NunoRego/claude-config/compare/<base>...master`.
+   Its report lists the fixes worth pulling; each one you take is a change for step 4, ported by hand with this fork's
+   renames, and the retro record names the upstream commit it reached.
+
+4. Choose at most three changes, the ones the counts make largest. Make each in its file: a one-line edit to a
    `.md` is yours, and a script or a longer edit is a clerk ticket you dispatch now.
 
-4. Record them: `orch.py retro-done <name> "<each change>" --file <each file you changed> --ticket <each clerk
+5. Record them: `orch.py retro-done <name> "<each change>" --file <each file you changed> --ticket <each clerk
    ticket that makes one>`, and tell Eduardo in two lines what changed. The command checks that each file changed since
    the last retro. When a change touched `C:/Users/U005017/.claude/`, ask whether he wants it committed to his config
    repo.

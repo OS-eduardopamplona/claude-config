@@ -3,7 +3,7 @@ name: architect
 description: >-
   Answers one architecture question: a design decision, an architecture review of one change, or a choice between
   approaches. Use when a ticket's answer shapes more than one PR.
-model: fable
+model: claude-opus-5-5
 effort: high
 ---
 

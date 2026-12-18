@@ -15,7 +15,9 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import guard
+import jira_seed
 import orch
+import pr_status
 
 ORCH = os.path.join(HERE, "orch.py").replace("\\", "/")
 TOOLS = ["d:/loop/tools", "get-failedtestsfrompipeline", ORCH.lower()]
@@ -177,6 +179,8 @@ class HooksAndState(unittest.TestCase):
         self.assertEqual("", self.hook("UserPromptSubmit", prompt="fix the failing test"))
         self.assertIn("load the `orchestrator` skill", self.hook("UserPromptSubmit", prompt="You are the orchestrator of the evals loop"))
         self.assertEqual("", self.hook("UserPromptSubmit", prompt="<task-notification>the orchestrator agent finished</task-notification>"))
+        self.assertEqual("", self.hook("UserPromptSubmit", prompt="Run the orchestrate skill's tick for rdmst-6409."),
+                         "a prompt for the older orchestrate skill is not one for this role")
 
     def test_on_prints_the_card_and_the_guard_holds_the_line(self):
         out = self.turn_on()
@@ -585,71 +589,25 @@ class HooksAndState(unittest.TestCase):
         self.assertIn("Progress: 4 of 20 build steps done", out)
         self.assertLessEqual(len(out.split()), 150, out)
 
-    def test_push_round_is_a_tool_the_orchestrator_may_run_without_registering_it(self):
+    def test_the_skills_own_scripts_are_tools_the_orchestrator_may_run_without_registering_them(self):
         self.turn_on()
-        script = os.path.join(HERE, "push_round.py").replace("\\", "/")
-        self.assertEqual("", self.bash(f"python -I {script} --worktree D:/w --branch b --sha abc1234 --repo o/r --pr 7 --dry-run"))
-        self.assertIn("unregistered script", self.bash("python -I D:/scratch/push_round.py --pr 7"))
+        for name, args in (("pr_status.py", "OutSystems/OutSystems.Model"), ("jira_seed.py", "e2e --repo o/r RDMST-1")):
+            with self.subTest(script=name):
+                script = os.path.join(HERE, name).replace("\\", "/")
+                self.assertEqual("", self.bash(f"python -I {script} {args}"))
+                self.assertIn("unregistered script", self.bash(f"python -I D:/scratch/{name} {args}"))
 
+    def test_status_records_the_time_of_the_tick(self):
+        self.turn_on()
+        self.orch("status", "e2e")
+        with open(os.path.join(self.state, "last-tick.txt"), encoding="utf-8") as f:
+            self.assertLess(time.time() - orch.epoch(f.read().strip()), 120)
 
-class IdleCheck(unittest.TestCase):
-    """The Stop hook: it refuses to end a turn while slots are free and work no agent holds, and never judges the reply."""
-    SESSION = "00000000-0000-4000-8000-0000000057a9"
-    HOOK = os.path.normpath(os.path.join(HERE, "..", "..", "..", "hooks", "orchestrator-idle-check.py"))
-    LONG = " ".join(["word"] * 160)
-
-    def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
-        root = self.temp.name.replace("\\", "/")
-        self.home, self.state = root + "/home", root + "/state"
-        os.makedirs(self.home)
-        os.makedirs(self.state)
-        with open(f"{self.home}/{self.SESSION}.json", "w", encoding="utf-8") as f:
-            json.dump({"session": self.SESSION, "name": "e2e", "dir": self.state}, f)
-        self.env = {**os.environ, "ORCHESTRATOR_HOME": self.home}
-        orch.write_cache(os.path.join(self.state, "watcher.json"), {"pid": os.getpid(), "started": orch.now(), "until": "2999-01-01T00:00:00Z"})
-
-    def tearDown(self):
-        self.temp.cleanup()
-
-    def idle(self, free=2, at=None):
-        orch.write_cache(os.path.join(self.state, "idle.json"), {"at": at or orch.now(), "free": free, "items": ["b05 (O/R#2078)"]})
-
-    def check(self, reply="Progress: 2 of 20 build steps done.", session=None, **fields):
-        payload = {"session_id": session or self.SESSION, "hook_event_name": "Stop", "stop_hook_active": False,
-                   "last_assistant_message": reply, **fields}
-        out = subprocess.run([sys.executable, "-I", self.HOOK], input=json.dumps(payload), capture_output=True, text=True,
-                             encoding="utf-8", env=self.env)
-        self.assertEqual("", out.stderr.strip())
-        return json.loads(out.stdout) if out.stdout.strip() else None
-
-    def test_a_long_reply_or_one_that_names_a_pull_request_is_not_held(self):
-        for reply in (self.LONG, "Merged #2064.", "See https://github.com/OutSystems/OutSystems.ModelExtensions/pull/2027 for it."):
-            with self.subTest(reply=reply[:40]):
-                self.assertIsNone(self.check(reply), "a reply is already on screen when the hook runs; holding it sends it twice")
-
-    def test_free_slots_and_unheld_work_hold_the_stop(self):
-        self.idle()
-        held = self.check(self.LONG + " #2064")
-        self.assertEqual("block", held["decision"])
-        self.assertIn("2 free slots", held["reason"])
-        self.assertIn("b05 (O/R#2078)", held["reason"])
-        self.assertNotIn("words", held["reason"])
-
-    def test_a_clean_state_yields_nothing(self):
-        self.assertIsNone(self.check(), "no idle record")
-        self.idle(free=0)
-        self.assertIsNone(self.check(), "no free slot")
-        self.idle(at="2020-01-01T00:00:00Z")
-        self.assertIsNone(self.check(), "a stale idle record")
-
-    def test_the_second_stop_of_a_turn_is_never_held(self):
-        self.idle()
-        self.assertIsNone(self.check(stop_hook_active=True))
-
-    def test_a_session_out_of_orchestrator_mode_is_left_alone(self):
-        self.idle()
-        self.assertIsNone(self.check(session="11111111-1111-4111-8111-111111111111"))
+    def test_a_status_command_naming_pr_status_adds_no_changes_or_lines_command(self):
+        self.turn_on()
+        orch.write_config(self.state, {**orch.config_of(self.state), "status_cmd": f"python -I {HERE}/pr_status.py o/r"})
+        self.assertEqual("", orch.pr_changes_cmd(self.state))
+        self.assertEqual("", orch.pr_status_cmd(self.state, ["M#1"]))
 
 
 class Collisions(unittest.TestCase):
@@ -815,7 +773,6 @@ def pr_state(threads=0, checks="PENDING"):
 class StateOnDisk(unittest.TestCase):
     """An orchestration turned on in a temporary home, with an agent log and a `gh` the test writes itself."""
     SESSION = "00000000-0000-4000-8000-0000000057a1"
-    HOOK = os.path.normpath(os.path.join(HERE, "..", "..", "..", "hooks", "orchestrator-idle-check.py"))
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -865,12 +822,10 @@ class StateOnDisk(unittest.TestCase):
         record = {"pid": pid, "started": started or orch.now(), "until": until or ago(-60)}
         orch.write_cache(os.path.join(self.state, "watcher.json"), record)
 
-    def stop_hook(self, active=False):
-        payload = {"session_id": self.SESSION, "hook_event_name": "Stop", "stop_hook_active": active, "last_assistant_message": "ok"}
-        out = subprocess.run([sys.executable, "-I", self.HOOK], input=json.dumps(payload), capture_output=True, text=True,
-                             encoding="utf-8", env=self.env)
-        self.assertEqual("", out.stderr.strip())
-        return json.loads(out.stdout) if out.stdout.strip() else None
+    def stop_hook(self):
+        """What idle.json tells a Stop check: `orch.idle_refusal`, as a block decision. No Stop hook is registered in this fork."""
+        reason = orch.idle_refusal(self.state)
+        return {"decision": "block", "reason": reason} if reason else None
 
 
 class StaleAgents(StateOnDisk):
@@ -1005,7 +960,6 @@ class WatcherStaysUp(StateOnDisk):
                 record = orch.read_cache(os.path.join(self.state, "watcher.json"))
             self.assertEqual(process.pid, record.get("pid"))
             self.assertIn("started", record)
-            self.assertIsNone(self.stop_hook(), "a live watcher lets the turn end")
             path = self.state + "/run.status"
             self.run_orch("watch-file", "e2e", path)
             with open(path, "w", encoding="utf-8") as f:
@@ -1016,25 +970,6 @@ class WatcherStaysUp(StateOnDisk):
                 process.kill()
             process.communicate()
         self.assertFalse(os.path.exists(os.path.join(self.state, "watcher.json")))
-
-    def test_the_stop_hook_blocks_when_no_watcher_runs(self):
-        os.remove(os.path.join(self.state, "watcher.json"))
-        held = self.stop_hook()
-        self.assertEqual("block", held["decision"])
-        self.assertIn("No watcher is running: start `orch.py wait-change", held["reason"])
-        self.assertIn("--every 300 --max 14400` in the background before ending the turn.", held["reason"])
-
-    def test_a_dead_pid_or_an_expired_watcher_counts_as_none(self):
-        dead = subprocess.Popen([sys.executable, "-I", "-c", "pass"])
-        dead.wait()
-        self.watcher(dead.pid)
-        self.assertEqual("block", self.stop_hook()["decision"], "a dead PID")
-        self.watcher(os.getpid(), until=ago(30))
-        self.assertEqual("block", self.stop_hook()["decision"], "a watcher past its --max, whose PID another process may reuse")
-
-    def test_the_second_stop_of_a_turn_is_never_held(self):
-        os.remove(os.path.join(self.state, "watcher.json"))
-        self.assertIsNone(self.stop_hook(active=True))
 
 
 class CiFailures(StateOnDisk):
@@ -1255,3 +1190,78 @@ class RunningAfterAnInterimStop(StateOnDisk):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SeedFromJira(StateOnDisk):
+    """`jira_seed.py` queues the sub-tasks the orchestrator's JQL call returned, unless a ticket or a PR already has them."""
+
+    def gh_list(self, prs):
+        reply_path = os.path.join(self.temp.name, "gh-list.json")
+        with open(reply_path, "w", encoding="utf-8") as f:
+            json.dump(prs, f)
+        path = os.path.join(self.temp.name, "gh-list." + ("cmd" if sys.platform == "win32" else "sh"))
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(f'@type "{reply_path}"\n' if sys.platform == "win32" else f"#!/bin/sh\ncat '{reply_path}'\n")
+        os.chmod(path, 0o755)
+        self.env["ORCHESTRATOR_GH"] = path
+
+    def seed(self, *issues):
+        out = subprocess.run([sys.executable, "-I", os.path.join(HERE, "jira_seed.py"), "e2e", "--repo", "O/R", *issues],
+                             capture_output=True, text=True, encoding="utf-8", env=self.env)
+        return out.returncode, out.stdout
+
+    def test_a_sub_task_with_no_ticket_and_no_open_or_merged_pr_is_queued_with_its_summary(self):
+        self.gh_list([{"number": 7, "title": "RDMST-1 Fix the thing", "state": "OPEN"},
+                      {"number": 8, "title": "RDMST-22 Other", "state": "MERGED"},
+                      {"number": 9, "title": "RDMST-4 Abandoned", "state": "CLOSED"}])
+        self.run_orch("ticket", "e2e", "RDMST-3", "dispatched")
+        code, out = self.seed("RDMST-1=One", "RDMST-2=Two done", "RDMST-3=Three", "rdmst-4=Four")
+        self.assertEqual(0, code, out)
+        self.assertIn("RDMST-1: skipped, PR O/R#7 names it", out)
+        self.assertIn("RDMST-2: queued", out)
+        self.assertIn("RDMST-3: skipped, already a dispatched ticket", out)
+        self.assertIn("RDMST-4: queued", out)
+        tickets = orch.tickets_of(self.state)
+        self.assertEqual(("queued", "Two done"), (tickets["RDMST-2"]["status"], tickets["RDMST-2"]["title"]))
+        self.assertNotIn("RDMST-1", tickets)
+
+    def test_a_dry_run_queues_nothing(self):
+        self.gh_list([])
+        code, out = self.seed("--dry-run", "RDMST-5=Five")
+        self.assertEqual((0, "RDMST-5: would queue: Five\n"), (code, out))
+        self.assertNotIn("RDMST-5", orch.tickets_of(self.state))
+
+
+def pull(number=1, title="RDMST-1 Fix", draft=False, contexts=(), rollup="SUCCESS", threads=(), auto=False, review="APPROVED"):
+    """One pull request as the GraphQL query of `pr_status.py` returns it."""
+    return {"number": number, "title": title, "isDraft": draft, "headRefName": "b", "reviewDecision": review,
+            "autoMergeRequest": {"enabledAt": "x"} if auto else None, "reviewThreads": {"nodes": [{"isResolved": r} for r in threads]},
+            "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": rollup, "contexts": {"nodes": list(contexts)}}}}]}}
+
+
+class PrStatus(unittest.TestCase):
+    AZURE = "https://dev.azure.com/OutSystemsRD/x/_build/results?buildId=1"
+
+    def test_a_line_names_the_key_the_pr_its_state_ci_review_threads_and_auto_merge(self):
+        pr = pull(4719, "RDMST-6409 A referrer count", threads=(False, True, False), auto=True)
+        self.assertEqual("RDMST-6409 OutSystems/OutSystems.Model#4719 ready ci=SUCCESS review=APPROVED threads=2 automerge=on",
+                         pr_status.line_of("OutSystems/OutSystems.Model", pr))
+
+    def test_only_titles_that_start_with_an_rdmst_key_match(self):
+        self.assertTrue(pr_status.KEY.match("RDMST-1 Fix"))
+        self.assertTrue(pr_status.KEY.match("[RDMST-1] Fix"))
+        self.assertIsNone(pr_status.KEY.match("Bump RDMST-1"))
+
+    def test_model_extensions_ci_is_its_azure_checks_whether_status_contexts_or_check_runs(self):
+        repo = pr_status.EXTENSIONS
+        runs = [{"__typename": "CheckRun", "name": "OutSystems.ModelExtensions", "conclusion": "SUCCESS", "detailsUrl": self.AZURE},
+                {"__typename": "CheckRun", "name": "OutSystems.ModelExtensions (Build)", "conclusion": "FAILURE", "detailsUrl": self.AZURE},
+                {"__typename": "CheckRun", "name": "check-format", "conclusion": "SUCCESS", "detailsUrl": "https://github.com/x"}]
+        self.assertEqual("432:FAILURE", pr_status.ci_of(repo, pull(contexts=runs, rollup="SUCCESS")))
+        pending = [{"__typename": "CheckRun", "name": "OutSystems.ModelExtensions", "conclusion": None, "detailsUrl": self.AZURE}]
+        self.assertEqual("432:PENDING", pr_status.ci_of(repo, pull(contexts=pending)))
+        statuses = [{"__typename": "StatusContext", "context": "OutSystems.ModelExtensions", "state": "SUCCESS", "targetUrl": self.AZURE}]
+        self.assertEqual("432:SUCCESS", pr_status.ci_of(repo, pull(contexts=statuses, rollup="FAILURE")))
+
+    def test_model_ci_is_the_github_rollup(self):
+        self.assertEqual("FAILURE", pr_status.ci_of("OutSystems/OutSystems.Model", pull(rollup="FAILURE")))

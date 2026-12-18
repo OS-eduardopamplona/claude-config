@@ -42,7 +42,7 @@ NOTE_EXTENSIONS = (".md", ".txt", ".json", ".jsonl", ".tsv")
 SCRIPT_EXTENSIONS = (".py", ".sh", ".ps1", ".mjs", ".js", ".ts", ".tsx", ".cs", ".csproj", ".props", ".targets", ".yml", ".yaml")
 SOURCE_EXTENSIONS = SCRIPT_EXTENSIONS + (".jsx", ".sln", ".xml", ".oml", ".css", ".html", ".cake", ".sql", ".log", ".trx")
 OWN_MODEL_TYPES = ("Explore", "claude-code-guide", "statusline-setup")
-NAMES_THE_ROLE = re.compile(r"\borchestrat\w*|\bcoordinator\b", re.I)
+NAMES_THE_ROLE = re.compile(r"\borchestrator\b|\bcoordinator\b", re.I)
 
 HEREDOC = re.compile(r"(<<-?\s*['\"]?(\w+)['\"]?[^\n]*\n).*?\n\s*\2\b", re.S)
 SCRIPT_REDIRECT = re.compile(r">\s*[^\s;&|<>]+\.(?:py|sh|ps1|mjs|js|ts|tsx|cs|csproj|props|targets|yml|yaml)(?=[\"'\s;&|]|$)")

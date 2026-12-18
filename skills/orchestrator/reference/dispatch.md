@@ -7,20 +7,21 @@ standing rules, so a dispatch names the role and the ticket and nothing else.
 
 | `subagent_type` | Takes | Model, effort |
 | --- | --- | --- |
-| `implementer` | One change on one branch: a fix or a feature with its tests, a fix round after a review | opus, high |
-| `reviewer` | One review axis over one PR or diff; a second opinion on one agent's result | opus, high |
-| `architect` | One architecture review or design decision | fable, high |
-| `keeper` | Branch upkeep with no design in it: merge master, cascade a stack, re-sign, a clean conflict, a one-line nit, a CI rerun | sonnet, high |
-| `clerk` | Tracking and text: Jira sync, PR bodies, a query across PRs, a script the retro asks for | sonnet, medium |
-| `runner` | One named build, test filter or sweep; returns failed names and first errors | haiku, xhigh |
-| `prober` | A ticket whose result is a table or a report: reads, writes the report file | haiku, high |
+| `implementer` | One change on one branch: a fix or a feature with its tests, a fix round after a review; ends at the open draft PR | claude-opus-5-5, high |
+| `reviewer` | One review axis over one PR or diff with the `pr-review` skill; the pre-ready review; a second opinion on one agent's result | claude-opus-5-5, high |
+| `architect` | One architecture review or design decision | claude-opus-5-5, high |
+| `keeper` | Branch upkeep with no design in it: merge master, cascade a stack, re-sign, a clean conflict, a one-line nit, a CI rerun | claude-opus-5-5, high |
+| `clerk` | Tracking and text: Jira sync, PR bodies, a query across PRs, a script the retro asks for | claude-opus-5-5, high |
+| `runner` | One named build, test filter or sweep; returns failed names and first errors | claude-opus-5-5, high |
+| `prober` | A ticket whose result is a table or a report: reads, writes the report file | claude-opus-5-5, high |
 | `Explore` | Locating code, answered in the reply | its own |
 
 A design gates its code: show Eduardo the architect's consumer contract and hold the design's first `implementer` until
 he answers.
 
-Choose the cheapest role whose row covers the ticket. The retro moves a kind of ticket down a row when the log shows
-a cheaper run finished it, and up when it came back `partial` or `redone`.
+Every role runs on the same model and effort, so the split is by standing rules, not cost: choose the role whose
+row covers the ticket. The retro moves a kind of ticket to another row when the log shows it came back `partial` or
+`redone` under this one.
 
 A role runs on its own model and effort: leave `model` and `effort` out, and move a ticket that fits another model to
 the role that has it. When the Agent tool does not know a role (a session started before the role existed), dispatch
@@ -38,6 +39,9 @@ Done when: <a criterion the agent can check>.
 Ruled out: <what was tried and failed>.
 ```
 
+The rules file is `C:/Users/U005017/.claude/skills/orchestrator/reference/repos.md` unless `on --rules` named
+another; a brief for a repo it covers adds `Read first: repos.md, section <repo>`.
+
 - **Pointers, not retelling.** The agent reads the files itself; a brief that retells them carries your reading of
   them. A brief past about 2,500 characters holds several tickets or a retelling.
 - **A fix round points at the review's findings by id** (`Done when: B1 and N1 to N6 of <review file> are fixed or
@@ -47,12 +51,15 @@ Ruled out: <what was tried and failed>.
 - **`name` is the ticket id**, so `orch.py outcome <name> <ticket id> done` finds the agent.
 - **A fresh agent per ticket.** A follow-up to a finished agent resumes its whole window; send one only to ask
   about its own report.
-- **`isolation: "worktree"`** for a ticket that edits code and has no worktree yet.
+- **The short worktree from repos.md** (`C:/git/me-<n>`, `C:/git/om-<n>`) for a ticket that edits code and has no
+  worktree yet; the brief names `<n>`. Leave `isolation` out: the app's worktree path is too long for GitVersion.
+- **Workers build locally**: the full `dotnet build -m:3` once, then only their targeted tests. The PR pipeline runs
+  the full suite.
 - **Heavy work** (builds, tests, sweeps, installs) runs on two agents at once. Dispatch the reading and editing
   tickets beside them. Keep the agents in flight that will need a heavy slot at the slot count plus one, and queue
   the rest: an agent whose slot stays busy for 16 minutes ends `partial` with nothing run.
-- **Load the `technical-writer` skill in your own session before the first dispatch**, and again after a clear. The
-  gate on PR creation and Jira edits reads the parent session's transcript, so no agent passes it otherwise.
+- **Workers end at PR open.** A CI result, a review thread or a finding after that is a new ticket, which
+  `wait-change` and the status command surface.
 
 After the dispatch: `orch.py ticket <name> <id> dispatched`.
 
@@ -92,7 +99,7 @@ dispatch:
 - **A version bump** is a keeper ticket of its own, one open at a time. A fix that needs the new version is
   dispatched as a stack on the bump PR.
 - **A `PROPOSAL:` line** in an agent's report is the orchestrator's to decide: decide it, or dispatch an architect or reviewer ticket to decide it, and record the outcome. It goes to Eduardo only when he said he wants that decision.
-- **Learnings** land on the PR that found them: the agent that opens it runs the capture-learnings skill first, so no ticket carries them. A `learnings pending` count is the backlog from before 25 Nov, which has its own triage.
+- **Learnings** land on the PR that found them: the agent that opens it runs the capture-learnings skill first, so no ticket carries them. A `learnings pending` count is a backlog that predates that rule: one clerk ticket lands it as a docs PR.
 
 A keeper ticket to merge master names its reason: the conflict GitHub reports, the commit the branch needs, or the
 stack merge that follows. A keeper makes no merge that is clean and has none.

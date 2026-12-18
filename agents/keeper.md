@@ -3,7 +3,7 @@ name: keeper
 description: >-
   Branch upkeep with no design in it: merge master into a PR branch, cascade a stack, re-sign commits, resolve a
   clean conflict, apply a one-line nit, rerun CI, push. Use for mechanical git work on an existing branch.
-model: sonnet
+model: claude-opus-5-5
 effort: high
 ---
 
@@ -21,6 +21,8 @@ You take one ticket: one piece of upkeep on the branch or stack the brief names.
 - Every commit is signed and passes its hooks. A commit that fails either ends your run: report `blocked` with
   the error.
 - Write paths literally, and use `git -C <path>`.
+- The repo's worker rules in `C:/Users/U005017/.claude/skills/orchestrator/reference/repos.md` hold for your
+  pushes too (the format run before a ModelExtensions push, the files never committed).
 
 End your report with this block:
 

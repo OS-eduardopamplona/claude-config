@@ -23,7 +23,8 @@ usage: python -I orch.py on <session-id> <name> [--dir D] [--goal G] [--rules FI
 checks of the PRs in review or CI, read with `gh`), with every PR named by its work.
 
 `reviewed` records that head <sha> of a PR was reviewed with no blocking finding (the report file is the review); in orchestrator mode the hook
-refuses `gh pr ready <n>` until a record names the PR's current head. `push_round.py` (same folder) pushes a tested head and closes its threads.
+refuses `gh pr ready <n>` until a record names the PR's current head. `pr_status.py` (same folder) is the status command for RDMST PRs, and
+`jira_seed.py` queues Jira sub-tasks that have no PR; the orchestrator runs both without registering them. `status` writes last-tick.txt.
 `changed` exits 0 and prints a line per change when a tracked PR, a claim or a watched file moved since the last `status`, else exits 1
 with no output; `wait-change` loops on it (exit 0 with the lines, 2 at --max). `running` puts back in its slot an agent whose stop was
 an interim notification (it waits on its own background work and resumes by itself) until its outcome is recorded. `status` writes
@@ -46,7 +47,7 @@ import time
 MARKERS = os.environ.get("ORCHESTRATOR_HOME") or os.path.join(os.path.expanduser("~"), ".claude", "orchestrators")
 SKILL = os.path.dirname(os.path.dirname(os.path.abspath(__file__))).replace("\\", "/")
 ORCH = SKILL + "/scripts/orch.py"
-PUSH_ROUND = SKILL + "/scripts/push_round.py"
+OWN_SCRIPTS = (SKILL + "/scripts/pr_status.py", SKILL + "/scripts/jira_seed.py")
 STATUSES = ("queued", "dispatched", "review", "ci", "waiting-eduardo", "blocked", "parked", "done", "dropped")
 OPEN_STATUSES = STATUSES[:7]
 WORK_STATUSES = ("queued", "dispatched", "review", "ci")
@@ -161,7 +162,7 @@ def write_config(state_dir, config):
 
 def tools_of(state_dir):
     """Scripts and commands the orchestrator may run itself, lower case: its own state command and what `allow` registered."""
-    return [ORCH.lower(), PUSH_ROUND.lower(), *EVERY_ORCHESTRATION] + [str(tool).lower() for tool in config_of(state_dir).get("tools") or []]
+    return [ORCH.lower(), *(script.lower() for script in OWN_SCRIPTS), *EVERY_ORCHESTRATION] + [str(tool).lower() for tool in config_of(state_dir).get("tools") or []]
 
 
 def resolve(dir_or_name):
@@ -622,22 +623,14 @@ def local_changes(state_dir):
 
 
 def pr_changes_cmd(state_dir):
-    """The command that prints the PRs' `WATCH` lines: the status command's pr_lines.py beside its pr_status.py, or `changes_cmd` in the config."""
-    config = config_of(state_dir)
-    if config.get("changes_cmd"):
-        return config["changes_cmd"]
-    extra = config.get("status_cmd") or ""
-    return re.sub(r"pr_status\.py", "pr_lines.py", extra) + f" --changes {state_dir}" if "pr_status.py" in extra else ""
+    """The command that prints more `WATCH` lines (`changes_cmd` in the config), or an empty string."""
+    return config_of(state_dir).get("changes_cmd") or ""
 
 
 def pr_status_cmd(state_dir, keys):
-    """The command that prints the current status line of the named PRs (`pr_lines.py --only`), or `lines_cmd` in the config followed by the keys."""
+    """The command that prints the current status line of the named PRs: `lines_cmd` in the config followed by the keys, or an empty string."""
     config = config_of(state_dir)
-    joined = ",".join(keys)
-    if config.get("lines_cmd"):
-        return f"{config['lines_cmd']} {joined}"
-    extra = config.get("status_cmd") or ""
-    return re.sub(r"pr_status\.py", "pr_lines.py", extra) + f" {state_dir} --only {joined}" if "pr_status.py" in extra else ""
+    return f"{config['lines_cmd']} {','.join(keys)}" if config.get("lines_cmd") else ""
 
 
 def wake_text(state_dir, found, max_file_lines=60):
@@ -1374,6 +1367,8 @@ def main():
         elif args.command == "retro-done":
             record_retro(state_dir, args)
         elif args.command == "status":
+            with open(os.path.join(state_dir, "last-tick.txt"), "w", encoding="utf-8") as f:
+                f.write(now() + "\n")
             print(status_text(state_dir))
         elif args.command == "reviewed":
             record_review(state_dir, args.repo, args.pr, args.sha, args.report)

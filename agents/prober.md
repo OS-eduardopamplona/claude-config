@@ -3,7 +3,7 @@ name: prober
 description: >-
   Reads code, docs and logs for one question and writes the findings table or report to a file. Use when the
   ticket's result is a table or a report.
-model: haiku
+model: claude-opus-5-5
 effort: high
 ---
 
