@@ -14,7 +14,6 @@ const LOCK_TTL_MS = 3 * 60 * 60 * 1000;
 const ALERT_QUIET_MS = 4 * 60 * 60 * 1000;
 const OPTIONS = new Set(["dry-run", "deep"]);
 const MAX_PER_RUN = 4;
-const STALE_DAYS = 7;
 const SEARCH_LIMIT = 500;
 const MARKER = /<!-- auto-review head=([0-9a-f]{40}) round=(\d+)(?: requested=(\S+))? -->/g;
 const REPLY_MARKER = (kind) => `<!-- auto-review reply=${kind} -->`;
@@ -45,13 +44,12 @@ function lastRequestOf(repo, number) {
 }
 
 function searchRequested() {
-  const since = new Date(Date.now() - STALE_DAYS * 864e5).toISOString().slice(0, 10);
-  const prs = ghJson("search", "prs", "--state", "open", "--owner", ORG, "--json", "number,repository,isDraft,author,updatedAt", "--limit", String(SEARCH_LIMIT), "--", "user-review-requested:@me", "draft:false", "archived:false", `updated:>=${since}`, `-author:${ME}`, "-author:app/dependabot", "-author:app/github-actions");
+  const prs = ghJson("search", "prs", "--state", "open", "--owner", ORG, "--json", "number,repository,isDraft,author,updatedAt", "--limit", String(SEARCH_LIMIT), "--", "user-review-requested:@me", "draft:false", "archived:false", `-author:${ME}`, "-author:app/dependabot", "-author:app/github-actions");
   if (prs.length >= SEARCH_LIMIT) console.error(`search hit its limit of ${SEARCH_LIMIT}: PRs past it are not seen`);
   return prs.filter((p) => !p.isDraft && !p.author?.is_bot && !String(p.author?.login).startsWith("app/"));
 }
 
-function assess(repo, number, { force = false } = {}) {
+function assess(repo, number, { force = false, requestedNow = false } = {}) {
   const pr = ghJson("pr", "view", String(number), "-R", repo, "--json", "state,isDraft,author");
   const last = markersOf(repo, number).at(-1) ?? null;
   const requested = lastRequestOf(repo, number);
@@ -59,7 +57,7 @@ function assess(repo, number, { force = false } = {}) {
   if (pr.state !== "OPEN") out.skip = `state ${pr.state}`;
   else if (pr.isDraft) out.skip = "draft";
   else if (pr.author?.login === ME) out.skip = "authored by me";
-  else if (last && !(requested && requested > last.answered)) out.skip = `no re-request since round ${last.round}`;
+  else if (!requestedNow && last && !(requested && requested > last.answered)) out.skip = `no re-request since round ${last.round}`;
   if (force && out.skip && !/^state /.test(out.skip)) out.forced = out.skip, out.skip = null;
   return out;
 }
@@ -69,13 +67,13 @@ function select(args) {
   const explicit = args.filter((a) => !a.startsWith("--")).map(parsePrArg);
   const picked = explicit.length
     ? explicit
-    : searchRequested().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map((p) => ({ repo: p.repository.nameWithOwner, number: p.number }));
+    : searchRequested().map((p) => ({ repo: p.repository.nameWithOwner, number: p.number }));
   const assessed = picked.map((p) => {
-    try { return assess(p.repo, p.number, { force }); }
+    try { return assess(p.repo, p.number, { force, requestedNow: !explicit.length }); }
     catch (e) { return { ...p, skip: `assessment failed, retried next run: ${String(e.message).split(/\r?\n/)[0]}` }; }
   });
   const due = assessed.filter((a) => !a.skip);
-  if (!explicit.length) due.sort((a, b) => (a.round > 1 ? 0 : 1) - (b.round > 1 ? 0 : 1));
+  if (!explicit.length) due.sort((a, b) => String(a.requested ?? "9").localeCompare(String(b.requested ?? "9")));
   return { explicit: explicit.length > 0, due, skipped: assessed.filter((a) => a.skip).map((a) => `${a.repo}#${a.number}: ${a.skip}`) };
 }
 

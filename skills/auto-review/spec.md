@@ -14,17 +14,16 @@ Derived from Ruben's, Francisco's and Nuno's reviewers and the RDMST-5044 loop r
 
 ## Trigger
 - The Claude desktop scheduled task `auto-review`, weekdays hourly at :40 from 08:40 to 19:40 Lisbon
-  (`40 8-19 * * 1-5`), on Sonnet with bypass permissions, which the reviewer agent inherits.
+  (`29 * * * 1-5`, task id `auto-review-2`), on Opus 5.5 (`claude-opus-5-5`, as is the `pr-reviewer` agent), which the reviewer agent inherits.
 - A pass reviews due PRs **one at a time**, at most 4, then exits. The lock is `lock.json` (token + time), renewed
   before each PR, lapsing 3 hours after its last renewal. A pass that finds it held exits.
 - **Due**: an open, non-draft PR in any non-archived repo of the OutSystems org (search `--owner OutSystems`; Model,
   ModelExtensions and ModelQL use their fixed clones, any other repo is cloned on first sight, blobless, to
-  `C:/git/ar-clone-<name>` with worktree `C:/git/ar-<name>`, see `repoConfig` in `pr-review.mjs`), not by Eduardo or a bot, updated in the last 7
-  days, that requests Eduardo by name (`user-review-requested:@me`; a pick from model-team's auto-assignment counts,
-  a model-team request that picked others does not), and either has no round yet or has a `review_requested` event for
-  Eduardo newer than the request its last round answered. Pushes alone never make a PR due; a re-request does, on a new
-  head or the same one (how a rebuttal gets its answer). Re-requests after Eduardo's own manual review count too.
-- Order: follow-ups, then first rounds.
+  `C:/git/ar-clone-<name>` with worktree `C:/git/ar-<name>`, see `repoConfig` in `pr-review.mjs`), not by Eduardo or a
+  bot, that requests Eduardo by name now (`user-review-requested:@me`; a pick from model-team's auto-assignment counts,
+  a model-team request that picked others does not). No age limit. A posted review clears the request, so being
+  requested means unreviewed or re-requested since; pushes alone never make a PR due.
+- Order: oldest `review_requested` event first, so no PR starves behind newer ones.
 - `/review-now <PRs>` runs a pass for those PRs whether or not they are due. With a pass in progress they go to
   `requested.txt`, which that pass takes next; `unlock` refuses while the queue is not empty.
 - Every post carries `<!-- auto-review head=<sha> round=<n> requested=<time> -->`; `requested` is the re-request the
