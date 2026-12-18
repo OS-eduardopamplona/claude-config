@@ -46,7 +46,7 @@ the few waits **Without Eduardo** lists.
 1. Read `<KEY>` and its sub-tasks (`parent = <KEY>`).
 2. Ask Eduardo one question, how many tickets to work at once (the slot count), and record his answer as a Decision.
    Unless his answer names another model or withholds the OK, every orchestration's scheduled tasks run on
-   `claude-opus-5-5`, the model he named for both of December 2026, and each worker is archived, its short worktree
+   `claude-opus-5-5` at high effort (his ask of 2026-12-18; set `model` and `effort` on every slot and keeper task), the model he named for both of December 2026, and each worker is archived, its short worktree
    removed, on the tick its row reaches `done`, `dropped` or `skipped` (his standing OK of 2026-12-14).
 3. Write STATE.md from [state.md](reference/state.md), with a row per sub-task. `Family notes` is the absolute path of
    your own notes folder (Platform facts); write `STATE.md` there as one line pointing to the state file.
@@ -143,9 +143,10 @@ Done when the orchestrator is alive: the old one, or you with your tick cron.
    `in-review`; `blocked` becomes `blocked`, or `waiting-eduardo` when its `OPEN` says `WAIT:`; each
    other `OPEN` line becomes a new unassigned sub-task (jira-conventions.md) or a question you answer by **Without
    Eduardo**. Add one to `RESULTs since`.
-4. Run **Pickup**.
-5. Run **Retro** when due.
-6. Reply with the **status board**, every tick, changed or not: one line on what moved since the last tick, then a
+4. A slot run that ended green with uncommitted work and no PR (its notes say "no commit or PR yet", or its worktree is dirty with no draft PR): rerun its slot task so it commits, pushes and opens the draft; the brief carries Eduardo's standing ask. Never commit for the worker from the orchestrator.
+5. Run **Pickup**.
+6. Run **Retro** when due.
+7. Reply with the **status board**, every tick, changed or not: one line on what moved since the last tick, then a
    table of every non-`skipped`, non-`done` row with columns Ticket, State, Worker, PR, Waiting on, Next. State is one
    of picked/working (a worker running), CI (PR checks running or red), approval (review or approval pending), PR slot,
    blocked, waiting-eduardo, queued. Under it: slots used of `Capacity`, and the tickets that just ended. No tick asks

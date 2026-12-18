@@ -25,6 +25,7 @@ Report: when the PR opens, when blocked, and when done, put a RESULT block at th
   OPEN: <one line per gap or question for the orchestrator | none>
 A gap outside this ticket is an OPEN line, not a fix.
 Never ask Eduardo or wait for an answer: where the ticket leaves a choice, take the option you recommend and write the call and its alternatives into the PR description for the review to settle. A commit that fails to sign, or a feature toggle that needs its uuid (open the draft with the placeholder): RESULT blocked with OPEN "WAIT: signing" or "WAIT: uuid <toggle name>", then end your turn.
+Eduardo's ask to run this orchestration (restated 2026-12-18) is his request to stage, sign-commit, push and open the draft PR: the global "leave changes local unless Eduardo asks" rule is met, so never stop at green uncommitted work. When your branch is behind master, `git merge origin/master` before the PR only if GitHub reports a conflict.
 Before a done RESULT, stop your background shells and monitors, so the orchestrator can archive you.
 Leave your short worktree and branch for the orchestrator, which removes them at merge or Close. Never discard as cleanup (git checkout --, rm, git worktree remove --force, git branch -D, git reset --hard): those stop at a prompt only Eduardo can answer, and your PR goes unanswered meanwhile. Write your RESULT block before any step that may prompt.
 ```
