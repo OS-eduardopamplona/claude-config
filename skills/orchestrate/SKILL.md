@@ -84,6 +84,10 @@ watches blockers, since a worker's own watch stops once its session goes idle.
    Pickup runs on every tick, so a free slot with a pickable ticket is always filled. A worker
    is active while its session is running or its PR needs a reaction (red, conflicting, a review to answer). A worker
    whose PR only waits for a review, a ready-PR slot or CI on a remote agent is parked and holds no slot.
+   Open PRs come before new tickets, since PRs piling up in review hurt the repo: while any row's PR needs a
+   reaction (a review thread, a red check, a conflict, a green draft not yet reviewed) or an agent is working one, Claim
+   takes nothing, and a free slot goes to that reaction ([pr-lifecycle.md](reference/pr-lifecycle.md)). Workers already
+   on a ticket finish it.
 2. **Rerun.** A row whose Worker is still `pending <slot task>` (a claim, or a resume after a stuck worker): when that
    task's latest run is named by no row and is not the run its Notes resume from, write that run's id into it;
    otherwise run a slot task for it as step 3 does, before claiming anything new.
