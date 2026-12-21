@@ -3,6 +3,11 @@
 Apply to each `working`, `in-review` and `paused` row on every tick. The row's repo profile in
 [repos.md](repos.md) says how CI, reruns and merging work there.
 
+The tick is every PR's watcher. A slot run cannot bind its PR or turn on Auto-fix (the app refuses `bind_pr` in
+unattended sessions), and its session ends with its turn, so nothing else watches the PR: a review thread or a red
+check that the tick does not react to stays unanswered, and PRs pile up in review. Counting checks is not reading a
+row; every open PR goes through Read and React below on every tick.
+
 ## Read
 
 - **No PR yet:** `gh pr list --repo <repo> --search "<SUBKEY> in:title" --state all` in each of the orchestration's
@@ -22,8 +27,9 @@ newer than `Checked`. Pending checks skip CI only.
 
 | PR state | Reaction |
 |---|---|
-| Opened | the worker binds it and turns on Auto-fix; if it didn't, SendMessage it to; if its notes say the app refused, relay every reaction below yourself by SendMessage |
-| Green | `gh pr ready` if draft, or queue it per the profile's ready-PR cap; ticket → In Code Review; one PR-link comment per ticket; merge per the profile |
+| Opened | ticket → In Code Review; a worker in a typed session binds it and turns on Auto-fix; for a slot run, every reaction below comes from the tick |
+| Green draft, no reaction pending | a whole-PR `/code-review` at high effort on the current head (a slot run resumed on the ticket); clean → `gh pr ready`, or queue it per the profile's ready-PR cap; findings → the worker, as a Review reaction |
+| Green, ready | one PR-link comment per ticket; merge per the profile; a PR that waits only on a person's review is parked and holds no slot |
 | Promoted from a queue | the worker turns on auto-merge; the PR's fresh build is its CI from here |
 | Red, test failure | failing tests and their first error lines → the worker, verbatim |
 | Red, infra (agent lost, timeout, no test failure) | rerun per the profile yourself; `Head` → `—` |
@@ -32,8 +38,10 @@ newer than `Checked`. Pending checks skip CI only.
 | Merged | ticket → Done; remove the profile's short worktree if it is still on disk (`git -C <clone> worktree remove --force <short path>`); archive the worker (the Start decision); row → `done` |
 | Closed unmerged | by the worker or Eduardo: the row follows the worker's RESULT, or a newer PR for the ticket when there is one. By anyone else: row → `dropped` with who closed it and why (from the PR); the ticket back to To Do, unassigned, with a comment linking the PR and that reason; archive the worker. The PR keeps the ticket from being picked again |
 
-A cloud row's reactions go to its relay, which forwards them. Send reactions to a `paused` row's worker only once the
-pause lifts.
+A reaction goes to the worker by SendMessage while its session is live. When its run has ended, or it has not acted
+by the next tick, the reaction is a resumed slot run on the ticket at once (Stuck worker, the handoff steps), not a
+wait. Reactions take free slots before Pickup claims a new ticket. A cloud row's reactions go to its relay, which
+forwards them. Send reactions to a `paused` row's worker only once the pause lifts.
 
 ## Stuck worker
 
@@ -56,4 +64,5 @@ To do the reaction yourself:
 
 ## Record
 
-Set `Head` and `Checked` on every row you read, and keep `Notes` to the current picture.
+Set `Head` and `Checked` on every row you read, and keep `Notes` to the current picture. Write each reaction with the
+head it answers (`reacted <sha>: <what>`), so the same reaction is never sent twice for one head.
