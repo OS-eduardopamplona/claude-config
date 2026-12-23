@@ -16,12 +16,15 @@ row; every open PR goes through Read and React below on every tick.
   the worker.
 - **PR:** `gh pr view <n> --repo <repo> --json state,isDraft,headRefOid,headRefName,mergeable,autoMergeRequest,reviewDecision,reviews`,
   `gh pr checks <n> --repo <repo>`, and unresolved review threads (`gh api graphql`, `pullRequest.reviewThreads` with
-  `isResolved`, first comment's author and body).
+  `isResolved`, first comment's author and body), and every review and PR comment newer than `Checked` with its
+  body. A review routine can post its blockers only in a COMMENTED review's body, with no thread and no
+  CHANGES_REQUESTED; an agent reviewer can do the same in a PR comment. Reading states and thread counts alone misses
+  them.
 - **Worker:** `get_session` with its full `local_` id. A slot run sends no turn-end note, so this read is how you
   learn that its turn ended.
 
-Skip the row when `headRefOid` equals `Head`, it isn't CONFLICTING, and no review thread or CHANGES_REQUESTED review is
-newer than `Checked`. Pending checks skip CI only.
+Skip the row when `headRefOid` equals `Head`, it isn't CONFLICTING, and no review thread, review or comment from a
+person or review agent is newer than `Checked`. Pending checks skip CI only.
 
 ## React
 
@@ -34,7 +37,7 @@ newer than `Checked`. Pending checks skip CI only.
 | Red, test failure | failing tests and their first error lines → the worker, verbatim |
 | Red, infra (agent lost, timeout, no test failure) | rerun per the profile yourself; `Head` → `—` |
 | Conflicting | the worker merges the default branch, resolves, runs the targeted tests, pushes; a draft that waits only on a person's input (a toggle uuid, a decision) skips this and takes one merge right before it goes ready |
-| Review | an unresolved thread or a person's CHANGES_REQUESTED → the worker, verbatim; it fixes or replies with the reason, pushes, resolves the thread |
+| Review | an unresolved thread, a person's CHANGES_REQUESTED, or a blocker or must-fix item in a review or comment body → the worker, verbatim; it fixes or replies with the reason, pushes, resolves the thread. A finding a later review says is still open counts again |
 | Merged | ticket → Done; remove the profile's short worktree if it is still on disk (`git -C <clone> worktree remove --force <short path>`); archive the worker (the Start decision); row → `done` |
 | Closed unmerged | by the worker or Eduardo: the row follows the worker's RESULT, or a newer PR for the ticket when there is one. By anyone else: row → `dropped` with who closed it and why (from the PR); the ticket back to To Do, unassigned, with a comment linking the PR and that reason; archive the worker. The PR keeps the ticket from being picked again |
 
