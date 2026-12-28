@@ -27,3 +27,4 @@ Or cherry-pick individual files into your own `~/.claude/` setup.
 - `hooks.UserPromptSubmit`: tells a session whose prompt names the orchestrator or coordinator role to load the skill.
 
 `python -I skills/orchestrator/scripts/test_orchestrator.py` runs the guard's tests against a temporary home.
+<!-- orchestration probe, do not merge -->
