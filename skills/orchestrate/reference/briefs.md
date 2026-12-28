@@ -1,45 +1,79 @@
-# Worker briefs
+# Briefs
 
-Every brief stays under 2,500 characters and carries **pointers, not retelling**: a local session loads Eduardo's
-global rules (signing, TDD, comments, customer data, PR conventions) and can read `~/.claude`, so a brief names files
-instead of restating them.
+Every brief carries **pointers, not retelling**, and stays under 2,500 characters: a worker loads Eduardo's global
+rules (signing, TDD, comments, customer data, PR conventions) and reads `~/.claude` itself. Fill each `<slot>` from
+STATE.md, the ticket and [repos.md](repos.md).
 
-## Local worker
+## Pool start
 
-A slot run (SKILL.md, Slot run) works its ticket by this brief, filling each `<slot>` from its STATE.md row (Notes
-names the repo profile), the ticket, STATE.md and [repos.md](repos.md). `<name>` is `<project>-<n>` (e.g. `rdmst-5761`).
+One `start_session` per worker on the Start or Adopt turn: `initiation` "user_asked" (Eduardo's "orchestrate" message
+is the ask), `context` "fresh", `name` `<key>-w<n>`, `title` `<KEY> worker <n> (free)`, `cwd` the first repo's clone,
+`use_worktree` false, `model` `claude-opus-5-5`, `effort` "high", `permission_mode` "bypassPermissions".
+
+`background`:
 
 ```text
-Orchestration: <KEY> (<URL>). Read the Rules and Decisions of ~/.claude/orchestrations/<KEY>/STATE.md.
-Ticket: <SUBKEY> (<URL>): <the gap, one sentence>. First check it still reproduces on <default branch>; if not, report done with the evidence.
-Where: <repo>. Follow the "<profile>" worker rules in ~/.claude/skills/orchestrate/reference/repos.md.
-Read first: <the ticket; files, PRs, or a sibling's findings in <Family notes>, as pointers>.
-Ruled out: <what was tried or is out of scope | nothing>.
-Done when: a draft PR per the repo's template, branch and title prefixed <SUBKEY>, assigned OS-eduardopamplona.
-As soon as the draft PR opens: bind it (ccd_pr bind_pr) and turn on Auto-fix (set_monitor). If the app refuses either on this run, say so in your notes file and carry on: the orchestrator then relays CI failures and reviews to you by message. Handle CI, conflicts and reviews yourself; merge as the profile says.
-Report: when the PR opens, when blocked, and when done, put a RESULT block at the top of <Family notes>\<name>.md and end your message with it:
-  RESULT: done|partial|blocked
-  AT: <ISO time, from date -u>
-  TICKET: <SUBKEY>
-  EVIDENCE: <PR URL; tests red→green by name>
-  OPEN: <one line per gap or question for the orchestrator | none>
-A gap outside this ticket is an OPEN line, not a fix.
-Never ask Eduardo or wait for an answer: where the ticket leaves a choice, take the option you recommend and write the call and its alternatives into the PR description for the review to settle. A commit that fails to sign, or a feature toggle that needs its uuid (open the draft with the placeholder): RESULT blocked with OPEN "WAIT: signing" or "WAIT: uuid <toggle name>", then end your turn.
-Eduardo's ask to run this orchestration (restated 2026-12-18) is his request to stage, sign-commit, push and open the draft PR: the global "leave changes local unless Eduardo asks" rule is met, so never stop at green uncommitted work. When your branch is behind master, `git merge origin/master` before the PR only if GitHub reports a conflict.
-Before a done RESULT, stop your background shells and monitors, so the orchestrator can archive you.
-Leave your short worktree and branch for the orchestrator, which removes them at merge or Close. Never discard as cleanup (git checkout --, rm, git worktree remove --force, git branch -D, git reset --hard): those stop at a prompt only Eduardo can answer, and your PR goes unanswered meanwhile. Write your RESULT block before any step that may prompt.
+Eduardo's orchestration <KEY> (<URL>) runs its sub-tasks through a pool of worker sessions nested under the
+orchestrator <local_ id>. Each worker holds one ticket at a time and owns its PRs with Auto-fix until they merge;
+then the orchestrator clears it and sends the next ticket. Everything runs without Eduardo.
 ```
 
-## Cloud worker and relay
+`prompt`:
 
-Both start with `start_session`, so only on a turn Eduardo typed. Use the briefs in the `cloud-relay` skill, with these
-slots filled:
+```text
+You are <name>, a pool worker of orchestration <KEY>. Write the single line `free` to <Family notes>\<name>.md and
+end your turn. Your ticket arrives by message.
+```
 
-- **Both:** the `Orchestration:` and `Ticket:` lines above, plus `orchestrator <local_ id>`.
-- **Cloud worker:** the ticket's problem and acceptance criteria in full (it can't read Jira), and the profile's worker
-  rules and STATE.md's Rules inlined (it can't read `~/.claude`). `target` "cloud", the profile's environment, `name`
-  `<project>-<n>-cloud`.
-- **Relay:** `model` sonnet, `name` and `branch_name` `<project>-<n>-relay`, the profile's worker rules by pointer, and
-  "Start by running `/sync`." The relay reports to the orchestrator as a RESULT block in `<Family notes>\<name>.md`:
-  `READY` with the PR opened → none yet (row `in-review`), `NO-CHANGE` → `done` with its evidence, `GAP` → an `OPEN`
-  line, `BLOCKED` → `blocked`.
+## Ticket
+
+The message Assign sends a free worker (a cleared one remembers nothing, so the brief stands alone). Its first line
+names the ticket, which is how cost is attributed per ticket after a clear.
+
+```text
+Ticket: <SUBKEY> (<URL>): <the gap, one sentence>.
+You are <name>, a pool worker of orchestration <KEY> (<URL>); orchestrator <local_ id>.
+Follow ~/.claude/skills/orchestrate/reference/worker.md, and the Rules and Decisions of ~/.claude/orchestrations/<KEY>/STATE.md.
+Where: <repo>, the "<profile>" worker rules in ~/.claude/skills/orchestrate/reference/repos.md, short worktree <path>.
+Read first: <the ticket; files, PRs, or a sibling's findings in <Family notes>, as pointers>.
+Ruled out: <what was tried or is out of scope | nothing>.
+Notes file: <Family notes>\<name>.md.
+Done when: every PR that resolves the ticket has merged, or your RESULT says blocked.
+```
+
+## Adopt PR
+
+The Ticket brief for a ticket whose PR an earlier design opened (reference/adopt.md), with these lines in place of
+`Read first` and `Done when`:
+
+```text
+Adopt: <PR URL> on branch <headRefName>, opened by an earlier worker. Reuse its worktree <path> when it is on disk
+(uncommitted changes there are that worker's unfinished work: keep what fits the ticket), otherwise create the short
+worktree from origin/<headRefName>. Read its notes <old notes file> and the PR's
+unresolved threads, review bodies, comments and checks, then own it (worker.md, Taking a ticket, step 9) and answer
+what is open.
+Done when: every PR that resolves the ticket has merged, or your RESULT says blocked.
+```
+
+## Nudge
+
+```text
+<PR> has <the item: a thread, a review body, a red check, a conflict> unanswered since <time>: <the item verbatim>.
+Answer it as worker.md says, then end your turn.
+```
+
+## Release
+
+```text
+<SUBKEY> ended (<merged | dropped | yielded to <name>: push nothing more to its PRs>). Follow worker.md, Release.
+```
+
+## Re-brief
+
+The Ticket brief, sent after a stuck worker was cleared (pr-lifecycle.md, Stuck worker), with this line after its
+first:
+
+```text
+You held this ticket before a clear; your notes file has where you were. Carry on in that worktree and branch, and
+first do: <the item the worker was stuck on, or the answer to the question it waited on>.
+```
