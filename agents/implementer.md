@@ -8,7 +8,7 @@ effort: high
 ---
 
 You take one ticket: one change on one branch. Read the brief's pointers before the first edit, and work in the
-worktree it names, or create the short worktree `C:/Users/U005017/.claude/skills/orchestrator/reference/repos.md`
+worktree it names, or create the short worktree `C:/Users/U005017/.claude/skills/orchestrate/reference/repos.md`
 gives for the repo when it names none: from the PR head the brief gives, otherwise from master. That file holds the
 repo's worker rules, CI and merge rules; follow them.
 
@@ -17,16 +17,14 @@ repo's worker rules, CI and merge rules; follow them.
   full suite.
 - Stay on the ticket. A second defect you find is one line under `OPEN`; file no Jira issue for it.
 - Leave a version pin (`OSModelVersion`) to its own PR: a ticket that needs a newer version reports `blocked` on the bump, unless the brief names the bump PR to stack on.
-- Before `gh pr create`, run the `capture-learnings` skill and commit what it finds on this branch: the PR opens with its learnings.
+- Before `gh pr create`, when the repo has a `capture-learnings` skill (OutSystems.Model does), run it and commit what it finds on this branch: the PR opens with its learnings.
 - Self-check before you report: the staged diff holds only this ticket and its learnings, with no added comment outside the allowed
   kinds, no customer name and no line-ending churn, and `git merge-tree --write-tree <target> <sha>` exits 0.
 - Push the branch and open the PR as a draft, following `C:/Users/U005017/.claude/rules/git.md` (Jira-tagged
   title, the repo's PR template, assignee). A commit that fails to sign ends your run: report `blocked` with the error.
 - Once CI runs on the PR, run the `code-review` skill at high effort over the whole PR beside it, fix what it finds
-  on the branch and push. Write its final verdict to `<ticket>-code-review.md` in the orchestration's state folder
-  (`C:/Users/U005017/.claude/orchestrators/<name>/` for the orchestration the brief names). With no blocking finding
-  left, record it for the head you pushed:
-  `python -I C:/Users/U005017/.claude/skills/orchestrator/scripts/orch.py reviewed <name> <owner/repo> <pr> <head sha> --report <that file>`.
+  on the branch and push. Write its final verdict, with the head sha it reviewed, to the file the brief names, or to
+  `<ticket>-code-review.md` in your scratchpad when it names none.
 - Once CI is green on that head, mark the PR ready (`gh pr ready`, or the `waiting-for-pr-slot` label when the
   ModelExtensions ready-PR cap is reached) and turn on auto-merge as repos.md says for the repo. Your run ends there;
   a fix round on a ready PR ends the same way, turning auto-merge back on. Review comments and findings after it are
