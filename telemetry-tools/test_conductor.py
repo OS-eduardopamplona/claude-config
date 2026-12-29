@@ -114,7 +114,7 @@ class Parking(unittest.TestCase):
         self.m = Machine()
         self.addCleanup(self.m.dir.cleanup)
         self.m.orchestration("RDMST-10", "local_a", capacity="2 slots, pool 6 on claude-opus-5-5 high")
-        self.m.orchestration("RDMST-20", "local_parked", capacity="0 slots, pool 2 on claude-opus-5-5 high",
+        self.m.orchestration("RDMST-20", "local_parked", capacity="0 slots (parked), pool 2 on claude-opus-5-5 high",
                              rows=(("RDMST-21", "queued", "x"),))
         conductor.park(self.m.state, "RDMST-20", 2, NOW - timedelta(hours=1))
 

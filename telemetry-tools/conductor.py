@@ -38,7 +38,7 @@ def ticket_rows(text):
 
 def read_orchestration(f):
     text = f.read_text(encoding="utf-8", errors="replace")
-    cap = re.search(r"^Capacity:\s*(\d+)\s+slots?,\s*pool\s+(\d+)", text, re.M)
+    cap = re.search(r"^Capacity:\s*(\d+)\s+slots?\b[^,\n]*,\s*pool\s+(\d+)", text, re.M)
     orch = re.search(r"^Orchestrator:\s*(local_[\w-]+)", text, re.M)
     if not cap or not orch:
         return None
