@@ -11,7 +11,7 @@ Goal: <the parent ticket's URL and what done means, one paragraph>
 Orchestrator: <local_ id> since <date>. Family notes: <absolute path of the orchestrator's notes folder>
 Repos: <profile names from repos.md>; workers start in <the first repo's clone>
 Capacity: <n> slots, pool <m> on claude-opus-5-5 high
-Tick cron: <id> every 30 min (<cron>), durable, expires <date>, last tick <ISO time>. Keeper: <key>-keeper (<cron>)
+Tick cron: <id> every 30 min (<cron>), durable, expires <date>, last tick <ISO time>. Keeper: conductor
 Retro: last <ISO time>; RESULTs since: <n>; due <last + 6 h> once RESULTs since ≥ 1, or at 30
 
 ## Decisions

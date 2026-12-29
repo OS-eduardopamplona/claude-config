@@ -3,9 +3,9 @@ name: orchestrate
 description: >-
   Orchestrate a Jira parent's sub-tasks through a pool of worker sessions nested under this one, each owning its
   ticket's PRs with Auto-fix until they merge. Use when Eduardo says orchestrate, orchestrator or coordinator, to start,
-  adopt, resume or close an orchestration, when a cron or scheduled task says to run an orchestration's tick or keeper,
-  or when writing a worker brief.
-argument-hint: "[start|adopt|tick|keeper|retro|close] <KEY>"
+  adopt, resume or close an orchestration, when a cron says to run an orchestration's tick, when the conductor
+  messages an orchestrator, or when writing a worker brief.
+argument-hint: "[start|adopt|tick|retro|close] <KEY>"
 ---
 
 # Orchestrate
@@ -24,7 +24,7 @@ Decisions override the defaults here. Workers follow [worker.md](reference/worke
 
 Measured on 2026-12-28 unless dated otherwise (`~/.claude/orchestrations/_redesign/`).
 
-- `start_session` works only on a turn Eduardo typed. Cron, keeper, message and side-session turns are refused. So
+- `start_session` works only on a turn Eduardo typed. Cron, scheduled-task, message and side-session turns are refused. So
   every worker is started on a typed turn (Start, Adopt, or a top-up), and every later ticket goes to a recycled one.
 - `clear_session` works on any turn, for an idle session you started. It is refused while that session has live
   background work (and, by the tool's description, while Eduardo has it pinned or on screen). A cleared worker stays nested, keeps its folder,
@@ -42,7 +42,7 @@ Measured on 2026-12-28 unless dated otherwise (`~/.claude/orchestrations/_redesi
 - You get a turn-end note for a worker's turns you began and for turns its background command began. A note quotes
   only its first 400 characters, and notes pile up after many turns with no typed one, so read RESULT blocks from the
   notes file.
-- Only the session that started a worker can clear or stop it. A new session never takes a pool over: the keeper
+- Only the session that started a worker can clear or stop it. A new session never takes a pool over: the conductor
   resumes the orchestrator by message, and Adopt builds a new pool.
 - `CronCreate` with `durable: true` persists the job in `<cwd>\.claude\scheduled_tasks.json`. A recurring job expires
   30 days after creation and is gone after its last run.
@@ -63,21 +63,21 @@ orchestrator-mode folder under `~/.claude/orchestrators/`, is [Adopt](reference/
 2. Read `<KEY>` and its sub-tasks (`parent = <KEY>`).
 3. **Size it.** Take the slot count and pool size from Eduardo's message. For each one he left out, run the
    `headroom` skill's steps 1 and 2 for `<KEY>` and take its `slots` or `pool`. When he named no slot count and its
-   verdict is `wait`, reply with that verdict and its biggest `frees` item, and stop here: a full machine slows every
-   running orchestration. Record the numbers, and headroom's verdict when it ran, as a Decision. Workers run on
-   `claude-opus-5-5` at high effort (his ask of 2026-12-18).
+   verdict is `wait`, **park** it: 0 slots, a pool of headroom's `pool` or 2, whichever is larger, and
+   `python ~/.claude/telemetry-tools/conductor.py park <KEY> --pool <pool>`; the conductor gives it slots when room
+   frees. Record the numbers, and headroom's verdict when it ran, as a Decision. Workers run on `claude-opus-5-5` at
+   high effort (his ask of 2026-12-18).
 4. Write STATE.md from [state.md](reference/state.md), with a Tickets row per sub-task. `Family notes` is the absolute
    path of your notes folder; write `STATE.md` there as one line pointing to the state file.
 5. `CronCreate` with `durable: true`, recurring every 30 minutes at off minutes (`11,41 * * * *`), prompt
    `Run the orchestrate skill's tick for <KEY>.`; record its id and expiry.
-6. `create_scheduled_task` `<key>-keeper` (key in lower case): hourly at an off minute, `model` `claude-opus-5-5`,
-   effort high, prompt `Run the orchestrate skill's keeper for <KEY>.` When its result does not say it was saved in
-   Bypass mode, delete it and reply with that one line.
+6. Schedule nothing more: the `conductor` scheduled task finds the new STATE.md on its next run and wakes you if
+   your ticks stop. Write the `Tick cron` line's Keeper part as `Keeper: conductor`.
 7. **Fill the pool** ([briefs.md](reference/briefs.md), Pool start): one `start_session` per missing worker, named
    `<key>-w<n>`, until the pool reaches its size. Record each in the Pool table as `free`.
 8. Run **Assign**.
 
-Done when every sub-task has a row, the cron and keeper are recorded, the Pool table lists every worker the app
+Done when every sub-task has a row, the cron is recorded, the Pool table lists every worker the app
 started, and every free slot holds an assigned ticket or Assign's gate stopped it. A worker the app refused to start
 is a Log line; Eduardo's next typed turn tops the pool up.
 
@@ -92,6 +92,11 @@ A turn that a worker's turn-end note started: when that worker's notes file star
 2 and 3 for it; when its RESULT carries an `OPEN: AC:` line in reply to a Release, apply Recycle step 1's hold.
 Otherwise reply with one line; the tick reads the rest.
 
+## Conductor turn
+
+A message from the conductor: `Resume the <KEY> orchestration` runs **Resume**; `Conductor: <KEY> may run <n>
+slots` runs a **Tick**, whose Assign applies the directive.
+
 ## Assign
 
 A ticket is **pickable** when it is To Do, unassigned or Eduardo's, created at least 60 minutes ago (a master-fix
@@ -100,6 +105,9 @@ in the title (`gh pr list --repo <repo> --search "<SUBKEY> in:title" --state all
 To Do sub-task without one, and handle each `held` row whose blocker cleared: with a worker, message it to carry on
 and set the row back to its status; without one, set it to `queued`.
 
+0. **Directives.** Read `<KEY>` in `~/.claude/orchestrations/_conductor/directives.json`. When its `slots` differs
+   from the `Capacity` line's slot count, set the Capacity line to it and write a Log line. While its `claims` is
+   `paused`, claim only master-fix sub-tasks; the machine is maxed out and the conductor reopens claims when it calms.
 1. **Gate.** A worker is **active** while its Pool row is `assigned` and its session is running or its ticket's row is
    `working`. Assign stops when active workers reach the slot count, when no Pool row is `free`, or while any row is
    `waiting-eduardo` on signing (a new ticket would stall at its first commit too).
@@ -137,8 +145,7 @@ Done when every free slot holds a claimed ticket, or the gate stopped you, or no
 6. **Recycle** every worker whose Pool row is `assigned` or `releasing` and whose ticket's PRs have all merged, or
    whose row ended (`dropped`, `skipped`, or `done` with no PR).
 7. Run **Assign**.
-8. Archive the keeper's finished runs (`list_task_runs` for `<key>-keeper`, `archive_session` each run session that is
-   not running).
+8. When a `<key>-keeper` scheduled task from before the conductor is still listed, delete it.
 9. Run **Retro** when due; run **Close** when every row is `done`, `dropped` or `skipped`.
 10. Set `last tick` to now, and reply with the **status board**, every tick, changed or not: one line on what moved
     since the last tick, then a table of every non-`skipped`, non-`done` row with columns Ticket, State, Worker, PR,
@@ -173,21 +180,13 @@ Done when the Pool row is `free`, or `releasing` with the refusal in Notes.
 
 ## Keeper
 
-The hourly run of `<key>-keeper` wakes a stalled orchestrator. It is an unattended run: it reads STATE.md, writes
-nothing, and starts nothing.
-
-1. Read STATE.md. The orchestrator is **stalled** when the `Tick cron` line's `last tick` is older than twice its
-   interval.
-2. Not stalled: reply "<KEY> orchestrator alive, last tick <time>" and end.
-3. Stalled, and `get_session` finds the `Orchestrator` id: `mcp__ccd_session_mgmt__send_message` it
-   `Resume the <KEY> orchestration: run the orchestrate skill's Resume, then a tick.` Reply "<KEY>: resumed <id>, last
-   tick <time>".
-4. Stalled, and the session is gone: reply "<KEY> orchestrator gone; type `orchestrate <KEY>` in a fresh session to
-   adopt". This is the one wait the keeper adds.
+The `conductor` skill's hourly run replaced the per-orchestration keeper. It messages a stalled orchestrator (last
+tick older than twice its interval) to resume, and its daily digest lists an orchestrator that is gone, for Eduardo to
+type `orchestrate <KEY>` in a fresh session and adopt it. That is the one wait it adds.
 
 ## Resume
 
-On the keeper's message, or after a restart: `CronList`; when the tick cron for `<KEY>` is missing, create it as Start
+On the conductor's message, or after a restart: `CronList`; when the tick cron for `<KEY>` is missing, create it as Start
 step 5 says and record it. Then run a Tick. A worker whose background watcher died with the restart is nudged by the
 next tick that finds its item unanswered.
 
@@ -198,7 +197,7 @@ Due when `RESULTs since` reaches 30, or 6 hours passed since the last retro and 
 
 ## Close
 
-When every row is `done`, `dropped` or `skipped`: run a final retro, delete the tick cron and the keeper, release
+When every row is `done`, `dropped` or `skipped`: run a final retro, delete the tick cron, release
 every worker (Release brief) and `archive_session` each once idle, remove the short worktrees still on disk, report
 the cost with `orchestration-telemetry` (`--root <your id>`), and leave `<KEY>` with its owner (when it is Eduardo's,
 move it as a merged PR moves its ticket, repos.md).
@@ -216,4 +215,4 @@ You and every worker decide within STATE.md's Decisions and never wait for Eduar
 
 Only these wait on him, each on its own `waiting-eduardo` row while every other row moves: a commit that fails to sign,
 a feature-toggle uuid (the draft PR carries the placeholder meanwhile), a step a Decision reserves for him, and an
-orchestrator that is gone (Keeper, step 4). Workers report one as [worker.md](reference/worker.md), Report, says.
+orchestrator that is gone (Keeper). Workers report one as [worker.md](reference/worker.md), Report, says.
