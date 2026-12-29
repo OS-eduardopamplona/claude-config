@@ -142,10 +142,11 @@ Done when every free slot holds a claimed ticket, or the gate stopped you, or no
 9. Run **Retro** when due; run **Close** when every row is `done`, `dropped` or `skipped`.
 10. Set `last tick` to now, and reply with the **status board**, every tick, changed or not: one line on what moved
     since the last tick, then a table of every non-`skipped`, non-`done` row with columns Ticket, State, Worker, PR,
-    Waiting on, Next. State is one of working (a worker running), CI (checks running or red), approval (review or
-    approval pending), PR slot, held (master or a blocker), blocked, waiting-eduardo, queued. Under it: active workers
-    of the slot count, free workers of the pool, and the tickets that just ended. No tick asks anything. While a
-    `waiting-eduardo` row exists, the first tick of each day lists each one with its age.
+    Waiting on, Next. State is one of working (a worker running), building (holds or waits for a build token), CI
+    (checks running or red), approval (review or approval pending), PR slot, held (master or a blocker), blocked,
+    waiting-eduardo, queued. Under it: active workers of the slot count, free workers of the pool, and the tickets
+    that just ended. No tick asks anything. While a `waiting-eduardo` row exists, the first tick of each day lists
+    each one with its age.
 
 The cron stays at every 30 minutes while any row is open: the board is the report Eduardo reads.
 

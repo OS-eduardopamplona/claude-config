@@ -14,9 +14,10 @@ the orchestrator writes STATE.md.
    PR head the brief names. Follow that profile's worker rules.
 4. Check signing once before the first build: `echo probe | gpg --clearsign >/dev/null` (2-minute timeout). A failure
    is `WAIT: signing` (Report).
-5. Full build once, then only the tests your change touches, by `--filter`: write each test first, see it red on the
-   code as it is, then green. Set an edit aside as a patch (`git diff -- <paths> > <patch>`, `git apply -R <patch>`)
-   to see red once the fix is in. The PR pipeline runs the full suite.
+5. Full build once, then only the tests your change touches, by `--filter`, each through the build gate (Building):
+   write each test first, see it red on the code as it is, then green. Set an edit aside as a patch
+   (`git diff -- <paths> > <patch>`, `git apply -R <patch>`) to see red once the fix is in. The PR pipeline runs the
+   full suite.
 6. Before `gh pr create`, when the repo has a `capture-learnings` skill (OutSystems.Model does), run it and commit
    what it finds on this branch.
 7. Self-check the staged diff: only this ticket and its learnings, no comment outside the allowed kinds, no customer
@@ -33,6 +34,25 @@ the orchestrator writes STATE.md.
 A ticket that needs a second PR to be resolved (another repo, a stack, a version bump) gets it from you, owned the same
 way; the RESULT lists every PR. Work outside the ticket is an `OPEN` line, never a fix or a PR.
 
+## Building
+
+Every `dotnet build`, `dotnet test` and sweep on this machine, in either repo, runs through the build gate, which
+lets only as many run at once as the machine holds:
+
+`python -I ~/.claude/telemetry-tools/build_gate.py run --label "<SUBKEY> <what>" -- <command>`
+
+- Start it with `run_in_background`, write `gated: <id> <what>` in your notes file, and end your turn. The gate waits
+  for a token, runs the command, and releases the token when the command ends or dies; its exit wakes you with the
+  command's output and exit code.
+- A run that answers a ready PR's review thread or red CI adds `--first`, which puts it ahead of the other waiters.
+- A pipeline or a `.sh` script goes in as `bash -c '<command>'`; set environment variables with `export` before the
+  gate line. A sweep that may run past 3 hours adds `--lease <hours>`.
+- A subagent you start to build, test or sweep runs the same line: put it in the subagent's prompt.
+- Edit your worktree only while no gated command of yours is queued or running. Woken mid-run by an item that needs an edit:
+  write it in your notes file and handle it when the run's exit wakes you, or `TaskStop` the run first when the edit
+  makes its result moot.
+- `python -I ~/.claude/telemetry-tools/build_gate.py status` shows the tokens, who holds them and who waits.
+
 ## Waiting
 
 Every turn is short: handle what woke you, then end the turn. Auto-fix holds its events while you are mid-turn, so a
@@ -41,7 +61,7 @@ long turn leaves your PR's reviews unanswered.
 - Wait for CI in the background: start one watcher with `run_in_background` and end your turn; its exit wakes you.
   GitHub checks: `gh pr checks <n> --repo <repo> --watch >/dev/null 2>&1; gh pr checks <n> --repo <repo>`. A queued
   Azure build: `until [ "$(az pipelines runs show --id <id> --organization https://dev.azure.com/OutSystemsRD --project ArtifactRepository --query status -o tsv)" = completed ]; do sleep 120; done`.
-- One watcher at a time; record its id in your notes file.
+- One CI watcher at a time, beside at most one gated command (Building); record each id in your notes file.
 - Waiting on a blocker (another PR, a release): write `held: <blocker>` in your notes file and end your turn; the
   orchestrator watches blockers and messages you when it clears.
 
@@ -101,7 +121,7 @@ When the orchestrator's message says the ticket ended:
    orchestrator messages you once the blocker clears.
 2. Otherwise, for every PR of the ticket: `set_monitor` with `auto_fix: false`, `address_comments: false` and its URL,
    then `unbind_pr` it, so its later comments no longer wake you.
-3. Stop every background command you started (`TaskStop` on each watcher id).
+3. Stop every background command you started (`TaskStop` on each watcher and gated command id).
 4. Rewrite your notes file: first line `RELEASED`, then your final RESULT block. End your turn.
 
 The orchestrator then clears your conversation and gives you the next ticket.

@@ -14,9 +14,11 @@ development) and optionally `customfield_16151` (`{"id":"45633"}` test added).
   dotnet process).
 - Assign is never gated on machine load. The machine runs each worker's full `dotnet build -m:3` and its targeted
   tests only; the full test suite and every wider regression run go to the PR pipeline.
-- One build at a time: a worker whose ready PR waits on its reaction (a review thread, red CI) takes the slot first.
-  It writes `gate-<name>` in the family folder while it waits and deletes it when its build ends; any other worker's
-  waiter also waits while a `gate-*` file other than its own exists.
+- Builds wait on the build gate's tokens ([worker.md](worker.md), Building), shared by every session on the machine
+  that uses it, across orchestrations. The token count is headroom's `k`, the builds at once the machine held without
+  maxing out (at least 1; 3 while unmeasured); only Eduardo overrides it (`build_gate.py tokens <n>`, `tokens auto` to
+  clear). A token whose holder died goes to the next waiter at once, a live holder's after its lease (3 hours by
+  default). A worker whose ready PR waits on its reaction goes first (`--first`).
 - From Git Bash, a `gh` body that starts with `/` (`/azp run`) becomes a Windows path: prefix the command with
   `MSYS_NO_PATHCONV=1`.
 

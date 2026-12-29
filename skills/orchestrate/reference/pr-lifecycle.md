@@ -16,6 +16,8 @@ One pass per tick:
   open PRs (Collisions below).
 - The default branch's latest build in each repo.
 - `get_session` for every worker whose Pool row is not `free`: running or idle, and its `lastActivityAt`.
+- `python -I ~/.claude/telemetry-tools/build_gate.py status`: a worker whose session holds or waits for a build token
+  is **building**. It gets no nudge and no stuck check until its command ends, which wakes it.
 - **No PR yet:** `gh pr list --repo <repo> --search "<SUBKEY> in:title" --state all` in each repo. A PR by
   OS-eduardopamplona is the worker's: fill `PR`, row → `in-review`, ticket → In Code Review. A PR by anyone else means
   the ticket is theirs: yield (SKILL.md, Tick step 3).
