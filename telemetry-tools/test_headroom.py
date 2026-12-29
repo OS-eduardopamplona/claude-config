@@ -4,6 +4,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import build_gate
 import headroom
 
 NOW = datetime(2026, 12, 29, 12, 0, tzinfo=timezone.utc)
@@ -25,6 +26,7 @@ class Machine:
         self.root = Path(self.dir.name)
         self.samples = self.root / "resources"
         self.orchestrations = self.root / "orchestrations"
+        self.gate = self.root / "build-gate"
         self.samples.mkdir()
         self.orchestrations.mkdir()
         self.lines = []
@@ -42,12 +44,19 @@ class Machine:
         self.meta[orchestrator] = {"sessionId": orchestrator, "title": f"{key} orchestration", "isArchived": archived,
                                    "lastActivityAt": int(active.timestamp() * 1000)}
 
+    def hold(self, *sessions):
+        for s in sessions:
+            build_gate.enter(self.gate, build_gate.record("build", session=s), len(sessions), NOW)
+
+    def queue(self, session):
+        build_gate.enter(self.gate, build_gate.record("build", session=session), 0, NOW)
+
     def assess(self, key="RDMST-1", pickable=20):
         last = len(self.lines) - 1
         lines = [minute(NOW - timedelta(minutes=last - i), **kw) for i, kw in enumerate(self.lines)]
         (self.samples / f"samples-{NOW.date()}.jsonl").write_text(
             "\n".join(json.dumps(d) for d in lines) + "\n", encoding="utf-8")
-        return headroom.assess(NOW, self.samples, self.orchestrations, self.meta, key, pickable)
+        return headroom.assess(NOW, self.samples, self.orchestrations, self.meta, key, pickable, self.gate)
 
 
 class Verdict(unittest.TestCase):
@@ -130,6 +139,53 @@ class Verdict(unittest.TestCase):
         self.assertEqual(r["gauges"]["cpu_pct"], {"now": 70.0, "p95_24h": 40.0})
         self.assertEqual((r["slots"], r["pool"]), (1, 12))
         self.assertAlmostEqual(r["projected"]["ram_gb"], 16 + (2300 + 11 * 200) / 1024, places=1)
+
+
+class TokensInUse(unittest.TestCase):
+    def setUp(self):
+        self.m = Machine()
+        self.addCleanup(self.m.dir.cleanup)
+        self.m.minutes(60, builders=1)
+        self.m.minutes(60, builders=2)
+        self.m.minutes(60, builders=3)
+
+    def test_once_the_gate_is_in_use_room_counts_tokens_held_not_the_running_slots(self):
+        self.m.minutes(1)
+        self.m.orchestration("RDMST-2", "local_o2", "4 slots, pool 6 on claude-opus-5-5 high")
+        self.m.hold("local_w1")
+        r = self.m.assess()
+        self.assertEqual(r["tokens"], {"value": 3, "source": "measured", "k": {"value": 3, "measured": True}})
+        self.assertEqual((r["demand"]["counted"], r["demand"]["tokens_held"], r["demand"]["builds"]), ("tokens", 1, 1))
+        self.assertEqual((r["slots"], r["verdict"]), (2, "go"))
+
+    def test_builds_waiting_for_a_token_and_builds_outside_the_gate_take_room_and_a_holder_counts_once(self):
+        build_gate.set_override(self.m.gate, 2)
+        self.m.hold("local_sb0", "local_w1")
+        self.m.queue("local_w2")
+        self.m.minutes(1, builders=2)
+        r = self.m.assess()
+        d = r["demand"]
+        self.assertEqual((d["tokens_held"], d["tokens_waiting"], d["outside_builds"], d["builds"]), (2, 1, 1, 4))
+        self.assertEqual((r["slots"], r["verdict"]), (0, "wait"))
+
+    def test_a_token_override_sets_the_room(self):
+        self.m.minutes(1)
+        build_gate.set_override(self.m.gate, 5)
+        r = self.m.assess()
+        self.assertEqual((r["tokens"]["value"], r["tokens"]["source"]), (5, "override"))
+        self.assertEqual(r["slots"], 5)
+
+    def test_what_would_free_room_names_whose_builds_hold_and_wait_for_tokens(self):
+        self.m.minutes(1)
+        self.m.orchestration("RDMST-2", "local_o2", "4 slots, pool 6 on claude-opus-5-5 high")
+        for w in ("local_w1", "local_w2"):
+            self.m.meta[w] = {"sessionId": w, "title": "worker", "spawnedFrom": {"sessionId": "local_o2"}}
+        build_gate.set_override(self.m.gate, 1)
+        self.m.hold("local_w1")
+        self.m.queue("local_w2")
+        r = self.m.assess()
+        self.assertIn({"what": "RDMST-2 builds", "builds": 2}, r["frees"])
+        self.assertNotIn("RDMST-2 slots", [f["what"] for f in r["frees"]])
 
 
 if __name__ == "__main__":

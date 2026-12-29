@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
+import build_gate  # noqa: E402
 from resource_report import BUSY_CORE_SHARE, maxed_flags  # noqa: E402
 
 HOME = Path.home() / ".claude"
@@ -138,11 +139,17 @@ def owners_of(latest, meta, keys):
     return sorted(rows, key=lambda r: (r["owner"] == "everything else", -r["ram_gb"]))
 
 
-def frees_of(running, latest, meta, owned):
-    frees = [{"what": f"{o['key']} slots", "builds": o["slots"]} for o in running if o["slots"]]
-    for s in latest.get("sessions") or []:
-        if is_building(s) and root_of(s.get("host_session"), meta) not in owned:
-            frees.append({"what": f"build in {owner_of(s.get('host_session'), meta, {})}", "builds": 1})
+def frees_of(running, latest, meta, keys, gate, outside):
+    if gate is None:
+        frees = [{"what": f"{o['key']} slots", "builds": o["slots"]} for o in running if o["slots"]]
+    else:
+        builds = {}
+        for r in gate["held"] + gate["waiting"]:
+            o = owner_of(r.get("session"), meta, keys)
+            builds[o] = builds.get(o, 0) + 1
+        frees = [{"what": f"{o} builds", "builds": n} for o, n in sorted(builds.items(), key=lambda kv: -kv[1])]
+    for s in outside:
+        frees.append({"what": f"build in {owner_of(s.get('host_session'), meta, keys)}", "builds": 1})
     for name, c in sorted((latest.get("categories") or {}).items(), key=lambda kv: -(kv[1].get("private_mb_max") or 0)):
         gb = (c.get("private_mb_max") or 0) / 1024
         if name in NON_CLAUDE_CATEGORIES and gb >= 1:
@@ -183,18 +190,33 @@ def verdict_of(slots):
     return "go" if slots >= 2 else "go smaller" if slots == 1 else "wait"
 
 
-def assess(now, samples, orchestrations, meta, key, pickable):
+def demand_of(running, latest, meta, gate):
+    building = [s for s in latest.get("sessions") or [] if is_building(s)]
+    promised = sum(o["slots"] for o in running)
+    if gate is None:
+        owned = {o["orchestrator"] for o in running}
+        outside = [s for s in building if root_of(s.get("host_session"), meta) not in owned]
+        return {"counted": "slots", "builds": promised + len(outside), "slots": promised,
+                "outside_builds": len(outside), "orchestrations": running}, outside
+    holders = {r.get("session") for r in gate["held"]}
+    outside = [s for s in building if s.get("host_session") not in holders]
+    held, waiting = len(gate["held"]), len(gate["waiting"])
+    return {"counted": "tokens", "builds": held + waiting + len(outside), "slots": promised, "tokens_held": held,
+            "tokens_waiting": waiting, "outside_builds": len(outside), "orchestrations": running}, outside
+
+
+def assess(now, samples, orchestrations, meta, key, pickable, gate_dir=None):
     history = list(read_minutes(samples, now - timedelta(days=HISTORY_DAYS), now))
     k, levels = builds_at_once(history)
     latest = history[-1][1] if history else {}
     machine = latest.get("machine") or {}
     running = [o for o in running_orchestrations(orchestrations, meta, now) if o["key"] != key]
     keys = {o["orchestrator"]: o["key"] for o in running}
-    owned = set(keys)
-    outside = sum(1 for s in latest.get("sessions") or []
-                  if is_building(s) and root_of(s.get("host_session"), meta) not in owned)
-    demand = sum(o["slots"] for o in running) + outside
-    slots = max(0, min(k["value"] - demand, pickable))
+    gate = build_gate.snapshot(gate_dir, now) if gate_dir else None
+    tokens = build_gate.tokens_for(k, gate["override"]) if gate is not None else None
+    capacity = tokens["value"] if tokens else k["value"]
+    demand, outside = demand_of(running, latest, meta, gate)
+    slots = max(0, min(capacity - demand["builds"], pickable))
     idle = idle_gb(history)
     free_gb = (machine.get("mem_total_gb") or 0) - (machine.get("mem_used_gb_max") or 0)
     pool = max(0, min(POOL_CAP, pickable, math.floor((free_gb - RAM_MARGIN_GB) / idle["value"])))
@@ -208,16 +230,17 @@ def assess(now, samples, orchestrations, meta, key, pickable):
         "at": now.isoformat(),
         "latest_minute": history[-1][0].isoformat() if history else None,
         "builds_at_once": k,
-        "demand": {"slots": demand, "outside_builds": outside, "orchestrations": running},
+        "tokens": tokens,
+        "demand": demand,
         "idle_gb": idle,
         "builder_gb": builder,
         "free_gb": round(free_gb, 1),
         "gauges": gauges_of(history, now),
         "projected": {"ram_gb": round(projected, 2), "ram_total_gb": machine.get("mem_total_gb"),
-                      "builds": demand + slots, "builds_at_once": k["value"]},
+                      "builds": demand["builds"] + slots, "builds_at_once": capacity},
         "levels": {str(c): {"minutes": n, "maxed": m} for c, (n, m) in sorted(levels.items())},
         "owners": owners_of(latest, meta, keys),
-        "frees": frees_of(running, latest, meta, owned),
+        "frees": frees_of(running, latest, meta, keys, gate, outside),
         "verdict": verdict_of(slots),
         "slots": slots,
         "pool": pool,
@@ -233,7 +256,7 @@ def main():
     a = ap.parse_args()
     import rollup
     now = datetime.now(timezone.utc)
-    r = assess(now, SAMPLES, ORCHESTRATIONS, rollup.load_metadata(), a.key, a.pickable)
+    r = assess(now, SAMPLES, ORCHESTRATIONS, rollup.load_metadata(), a.key, a.pickable, build_gate.GATE)
     if not a.no_save:
         SNAPSHOTS.mkdir(parents=True, exist_ok=True)
         path = SNAPSHOTS / f"{a.key}-{now:%Y%m%dT%H%MZ}.json"
