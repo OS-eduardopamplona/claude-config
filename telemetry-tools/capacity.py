@@ -65,7 +65,7 @@ def load_samples(folder, lo, hi):
     return samples
 
 
-def session_minutes(samples, local_ids, cli_to_local):
+def session_minutes(samples, local_ids, cli_to_local, by_cli=False):
     by_local = defaultdict(dict)
     for i, s in enumerate(samples):
         for e in s.get("sessions") or []:
@@ -74,6 +74,8 @@ def session_minutes(samples, local_ids, cli_to_local):
             owner = owner or cli_to_local.get(e.get("cli_session"))
             if not owner:
                 continue
+            if by_cli:
+                owner = (owner, e.get("cli_session"))
             m = by_local[owner].setdefault(i, {"i": i, "interval": s["_interval"], "cpu_s": 0.0, "rss_mb": 0.0,
                                                "read_mb": 0.0, "write_mb": 0.0, "top": Counter()})
             add_entry(m, e)

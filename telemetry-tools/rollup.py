@@ -17,7 +17,8 @@ import backfill
 import capacity
 
 HOME = Path.home() / ".claude"
-APP_DATA = Path.home() / "AppData" / "Local" / "Claude-Data"
+LOCAL_APP_DATA = Path.home() / "AppData" / "Local"
+SESSION_RECORDS = ("Claude-Data/*/claude-code-sessions/*/*/local_*.json", "Claude-3p/claude-code-sessions/*/*/local_*.json")
 OUT_DIR = HOME / "telemetry" / "rollup"
 JIRA_CACHE = HOME / "telemetry" / "jira" / "issues.json"
 OTEL_DIR = HOME / "telemetry" / "otel"
@@ -27,6 +28,7 @@ ADO_DEFINITIONS = {"OutSystems/OutSystems.ModelExtensions": 432, "OutSystems/Out
 REPO_ALIASES = {"model": "OutSystems/OutSystems.Model", "me": "OutSystems/OutSystems.ModelExtensions"}
 DEFAULT_REPO = "OutSystems/OutSystems.ModelExtensions"
 TICKET = re.compile(r"RDMST-\d{3,5}", re.I)
+JIRA_KEY = re.compile(r"[A-Z][A-Z0-9]+-\d+")
 BOT = re.compile(r"\[bot\]$|copilot|bot$|^os-apex", re.I)
 
 
@@ -49,13 +51,32 @@ def from_ms(ms):
 
 def load_metadata():
     sessions = {}
-    for f in glob.glob(str(APP_DATA / "*" / "claude-code-sessions" / "*" / "*" / "local_*.json")):
+    for f in (f for pattern in SESSION_RECORDS for f in glob.glob(str(LOCAL_APP_DATA / pattern))):
         try:
             d = json.load(open(f, encoding="utf-8"))
         except (OSError, ValueError):
             continue
         sessions[d["sessionId"]] = d
     return sessions
+
+
+def transcripts_of(s):
+    cleared = [x.get("cliSessionId") for x in (s.get("clearHistory") or {}).get("left") or []]
+    return list(dict.fromkeys(c for c in [*cleared, s.get("cliSessionId"), s.get("lastAssistantCliSessionId")] if c))
+
+
+def by_ticket(s, briefs, fallback):
+    order = transcripts_of(s)
+    groups = {}
+    for c in order:
+        groups.setdefault(briefs.get(c) or fallback, []).append(c)
+    now = s.get("cliSessionId") or (order[-1] if order else None)
+    return groups or {fallback: []}, (briefs.get(now) or fallback) if now else fallback
+
+
+def sample_minutes(samples, indices):
+    return {m for i in indices
+            for m in range(int((samples[i]["_ts"].timestamp() - samples[i]["_interval"]) // 60), int(samples[i]["_ts"].timestamp() // 60) + 1)}
 
 
 def family(sessions, root):
@@ -293,7 +314,7 @@ def main():
     pick = ap.add_mutually_exclusive_group(required=True)
     pick.add_argument("--root", help="local_ session id (prefix accepted), or 'self' for the session running this")
     pick.add_argument("--all", action="store_true", help="every session on the machine active since --since")
-    ap.add_argument("--group", choices=("ticket", "repo", "family"), default="ticket", help="--all rows: by ticket, repo or family")
+    ap.add_argument("--group", choices=("ticket", "repo", "family"), default="ticket", help="--all rows: by ticket (each transcript a clear left under the ticket its brief names), repo or family")
     ap.add_argument("--state", help="orchestrator state file (read only)")
     ap.add_argument("--root-ticket", default=None, help="the epic the orchestrator works, e.g. RDMST-5555")
     ap.add_argument("--since", help="UTC date or datetime; tokens before it are not counted (default: the root's start)")
@@ -325,9 +346,8 @@ def main():
 
     cli_to_local = {}
     for sid in members:
-        for key in ("cliSessionId", "lastAssistantCliSessionId"):
-            if meta[sid].get(key):
-                cli_to_local[meta[sid][key]] = sid
+        for cli in transcripts_of(meta[sid]):
+            cli_to_local[cli] = sid
     found = backfill.scan_full(since, None if a.all else set(cli_to_local))
     usage = {r["session"]: r for r in backfill.aggregate(found["messages"], found["tools"])}
     if a.all:
@@ -342,64 +362,79 @@ def main():
     lo = capacity.window(since, found["activity"])
     samples = capacity.load_samples(a.resources, lo, now)
     minutes = capacity.session_minutes(samples, members, cli_to_local)
+    minutes_by_cli = defaultdict(list)
+    for (sid, cli), mm in capacity.session_minutes(samples, members, cli_to_local, by_cli=True).items():
+        minutes_by_cli[sid].append((cli, mm))
     first_sample = capacity.first_sample_minute(a.resources)
-    sampled = {m for s in samples for m in range(int((s["_ts"].timestamp() - s["_interval"]) // 60), int(s["_ts"].timestamp() // 60) + 1)}
-    session_activity = defaultdict(set)
-    for c, ms in found["activity"].items():
-        if c in cli_to_local:
-            session_activity[cli_to_local[c]].update(ms)
-    attributed = {sid: {m for i in mm for m in range(int((samples[i]["_ts"].timestamp() - samples[i]["_interval"]) // 60), int(samples[i]["_ts"].timestamp() // 60) + 1)}
-                  for sid, mm in minutes.items()}
-    known_roots, worktrees = {}, {}
-    for sid in members:
-        own = capacity.worktree_of(meta[sid].get("worktreePath") or meta[sid].get("cwd"))
-        used = capacity.worktree_roots(
-            [x for c in (meta[sid].get("cliSessionId"), meta[sid].get("lastAssistantCliSessionId")) if c
-             for x in found["paths"].get(c, ())], known_roots)
-        worktrees[sid] = sorted(({own} if own else set()) | used)
-    disk = {} if a.no_disk else capacity.disk_usage(sorted({w for ws in worktrees.values() for w in ws}))
-
-    tickets = defaultdict(lambda: {"sessions": [], "prs": set(), "clouds": set()})
+    sampled = sample_minutes(samples, range(len(samples)))
+    briefs = found["briefs"] if not a.all or a.group == "ticket" else {}
+    plans = {}
     for sid in members:
         s = meta[sid]
         if a.all:
-            ticket = group_of(meta, sid, s, a.group, state_workers)
+            fallback = group_of(meta, sid, s, a.group, state_workers)
         elif sid == root:
-            ticket = root_own or ("orchestration" if mode == "family" else "unmapped")
+            fallback = root_own or ("orchestration" if mode == "family" else "unmapped")
         else:
-            ticket = ticket_of(s, state_workers, root_ticket) or "unmapped"
+            fallback = ticket_of(s, state_workers, root_ticket) or "unmapped"
+        plans[sid] = by_ticket(s, briefs, fallback)
+    known_roots, worktrees = {}, {}
+    for sid, (groups, _) in plans.items():
+        own = capacity.worktree_of(meta[sid].get("worktreePath") or meta[sid].get("cwd"))
+        for ticket, clis in groups.items():
+            used = capacity.worktree_roots([x for c in clis for x in found["paths"].get(c, ())], known_roots)
+            worktrees[sid, ticket] = sorted(({own} if own else set()) | used)
+    disk = {} if a.no_disk else capacity.disk_usage(sorted({w for ws in worktrees.values() for w in ws}))
+
+    tickets = defaultdict(lambda: {"sessions": [], "prs": set(), "clouds": set(), "minutes": []})
+    for sid in members:
+        s = meta[sid]
+        groups, current = plans[sid]
         if sid == root:
-            tickets[ticket]["root"] = True
-        cli_ids = {s.get("cliSessionId"), s.get("lastAssistantCliSessionId")} - {None}
-        rows = [usage[c] for c in cli_ids if c in usage]
-        o = defaultdict(float)
-        for c in cli_ids:
-            for k, v in otel.get(c, {}).items():
-                o[k] += v
-        tickets[ticket]["sessions"].append({
-            "local_id": sid, "cli_ids": sorted(cli_ids), "title": s.get("title"),
-            "name": (s.get("spawnedFrom") or {}).get("name"), "model": s.get("model"),
-            "created": from_ms(s.get("createdAt")), "last_activity": from_ms(s.get("lastActivityAt")),
-            "archived": s.get("isArchived"), "turns": s.get("completedTurns"),
-            "requests": sum(r["requests"] for r in rows),
-            "tokens": {k: sum(r[k] for r in rows) for k in backfill.TOKEN_FIELDS},
-            "cost_usd": round(sum(r["cost_usd"] for r in rows), 4),
-            "active_min": round(sum(r["active_min"] for r in rows), 1),
-            "otel_cost_usd": round(o.get("claude_code.cost.usage", 0), 4) or None,
-            "otel_active_min": round(o.get("claude_code.active_time.total", 0) / 60, 1) or None,
-            "where": "local", "cwd": s.get("cwd"), "worktrees": worktrees.get(sid, []),
-            "tool_time": backfill.merge_tool_time(r.get("tool_time") for r in rows),
-            "resources": capacity.summarize_minutes([minutes.get(sid, {})]),
-            "resources_note": resource_notes(session_activity.get(sid, set()), sampled, attributed.get(sid, set()), first_sample),
-            "disk_gb": None if a.no_disk else capacity.disk_total(worktrees.get(sid, []), disk),
-        })
+            tickets[current]["root"] = True
+        owner = {c: t for t, clis in groups.items() for c in clis}
+        minute_maps = defaultdict(list)
+        for cli, mm in minutes_by_cli.get(sid, ()):
+            minute_maps[owner.get(cli, current)].append(mm)
+        for ticket, clis in groups.items():
+            rows = [usage[c] for c in clis if c in usage]
+            o = defaultdict(float)
+            for c in clis:
+                for k, v in otel.get(c, {}).items():
+                    o[k] += v
+            if len(groups) > 1:
+                created = min((iso(r["first"]) for r in rows if r["first"]), default=None)
+                last = max((iso(r["last"]) for r in rows if r["last"]), default=None)
+            else:
+                created, last = from_ms(s.get("createdAt")), from_ms(s.get("lastActivityAt"))
+            activity = set().union(*(found["activity"].get(c, ()) for c in clis))
+            maps = minute_maps[ticket]
+            tickets[ticket]["minutes"].extend(maps)
+            tickets[ticket]["sessions"].append({
+                "local_id": sid, "cli_ids": sorted(clis), "title": s.get("title"),
+                "name": (s.get("spawnedFrom") or {}).get("name"), "model": s.get("model"),
+                "created": created, "last_activity": last,
+                "archived": s.get("isArchived"), "turns": s.get("completedTurns"),
+                "requests": sum(r["requests"] for r in rows),
+                "tokens": {k: sum(r[k] for r in rows) for k in backfill.TOKEN_FIELDS},
+                "cost_usd": round(sum(r["cost_usd"] for r in rows), 4),
+                "active_min": round(sum(r["active_min"] for r in rows), 1),
+                "otel_cost_usd": round(o.get("claude_code.cost.usage", 0), 4) or None,
+                "otel_active_min": round(o.get("claude_code.active_time.total", 0) / 60, 1) or None,
+                "where": "local", "cwd": s.get("cwd"), "worktrees": worktrees[sid, ticket],
+                "tool_time": backfill.merge_tool_time(r.get("tool_time") for r in rows),
+                "resources": capacity.summarize_minutes(maps),
+                "resources_note": resource_notes(activity, sampled, sample_minutes(samples, {i for mm in maps for i in mm}), first_sample),
+                "disk_gb": None if a.no_disk else capacity.disk_total(worktrees[sid, ticket], disk),
+            })
         for p in s.get("prs") or []:
             if p.get("repo") and p.get("prNumber"):
                 repo = p["repo"] if "/" in p["repo"] else f"OutSystems/{p['repo']}"
-                tickets[ticket]["prs"].add((repo, int(p["prNumber"])))
+                named = next((k for k in JIRA_KEY.findall((p.get("branch") or "").upper()) if k in groups), None)
+                tickets[named or current]["prs"].add((repo, int(p["prNumber"])))
         for c in s.get("cloudSpawnedTasks") or []:
             child_ticket = ticket_of({"sessionId": "", "title": c.get("title") or ""}, {}, root_ticket)
-            tickets[child_ticket or ticket]["clouds"].add(c.get("sessionId"))
+            tickets[child_ticket or current]["clouds"].add(c.get("sessionId"))
     for ticket, refs in state_prs.items():
         tickets[ticket]["prs"].update(refs)
     for ticket, clouds in state_clouds.items():
@@ -442,7 +477,7 @@ def main():
             "sessions": len(ss), "cloud_sessions": len(clouds),
             "where": {"local": len(ss), "cloud": len(clouds)},
             "tool_time": tt, "build_test_min": round(backfill.build_test_seconds(tt) / 60, 1),
-            "resources": capacity.summarize_minutes([minutes.get(x["local_id"], {}) for x in ss]),
+            "resources": capacity.summarize_minutes(t["minutes"]),
             "resources_notes": sorted({f"{x['title'] or x['local_id']}: {x['resources_note']}" if len(ss) > 1 else x["resources_note"]
                                        for x in ss if x["resources_note"]}) + ([f"{len(clouds)} cloud session{'s' if len(clouds) > 1 else ''}: not measured, no local resource data"] if clouds else []),
             "disk_gb": None if a.no_disk else capacity.disk_total([w for x in ss for w in x["worktrees"]], disk),
@@ -504,7 +539,7 @@ def main():
                  "resources come only from the sampler's start onward"
                  + (f" (first sample {machine['first_sample'][:16]} UTC)" if machine else " (no samples yet: not measured)"),
                  "cloud sessions have no resource data; their concurrency is a first-to-last-mention estimate",
-                 "processes shorter than 15 s are partly missed by the once-a-minute sampler",
+                 "processes shorter than the sampler's interval are missed (2 s since 2026-12-15, 15 s before)",
                  "tool time is wall time from tool call to result, not CPU; parallel calls overlap",
                  "worktree disk counts the session's .claude/worktrees folder and the git worktrees its shell commands cd, -C or worktree-add into, that still exist; a worktree two tickets used counts in both rows and once in the family total",
                  f"foreground shell calls longer than {backfill.SHELL_FG_CAP_S} s are capped there: the tool times out at 10 min, so the rest is a permission or user wait"],

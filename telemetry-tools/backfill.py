@@ -45,6 +45,7 @@ CLOUD_ID = re.compile(r"session_01[A-Za-z0-9]{20,}")
 ABS_PATH = r"(?<![\w./\x5c])(?:[A-Za-z]:|/[a-zA-Z](?=/))[/\x5c]+[^\s\"'`;&|<>()*?]+"
 WORKING_PATH = re.compile(r"(?:\bcd\s+|\bpushd\s+|\s-C\s+|\bworktree\s+add\s+(?:[^\s;&|]+\s+)*?)[\"']?(" + ABS_PATH + ")", re.I)
 SHELL_FG_CAP_S = 610
+BRIEF = re.compile(r"^Ticket:[ \t]*([A-Z][A-Z0-9]+-\d+)", re.M)
 
 
 def price_of(model):
@@ -124,8 +125,17 @@ def earliest(a, b):
     return b if a is None or (b is not None and b < a) else a
 
 
+def brief_ticket(entry):
+    content = (entry.get("message") or {}).get("content")
+    if isinstance(content, list):
+        content = "\n".join(x.get("text") or "" for x in content if isinstance(x, dict) and x.get("type") == "text")
+    m = BRIEF.search(content) if isinstance(content, str) else None
+    return m.group(1) if m else None
+
+
 def scan_full(since=None, sessions=None, until=None):
     messages, tools, activity, mentions, paths = {}, defaultdict(dict), defaultdict(set), {}, defaultdict(set)
+    briefs = {}
 
     def use_of(sid, tid):
         return tools[sid].setdefault(tid, {"name": None, "category": None, "command": None, "bg": False,
@@ -145,6 +155,10 @@ def scan_full(since=None, sessions=None, until=None):
                 except ValueError:
                     continue
                 kind = d.get("type")
+                if kind == "user" and not subagent and sid not in briefs and "Ticket:" in line:
+                    ticket = brief_ticket(d)
+                    if ticket:
+                        briefs[sid] = ticket
                 try:
                     when = parse_ts(d.get("timestamp"))
                 except ValueError:
@@ -190,7 +204,7 @@ def scan_full(since=None, sessions=None, until=None):
                 key = m.get("id") or d.get("requestId") or d.get("uuid")
                 messages[(sid, key)] = (sid, model, subagent, when, tokens_of(usage), d)
     return {"messages": list(messages.values()), "tools": tools, "activity": activity, "mentions": mentions,
-            "paths": paths}
+            "paths": paths, "briefs": briefs}
 
 
 def scan(since=None, sessions=None, until=None):

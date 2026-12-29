@@ -49,7 +49,7 @@ The `machine-load-report` scheduled task (weekdays 08:30, Sonnet 5.5; prompt in 
 
 ## How a session finds its ticket
 
-`rollup.py` walks the desktop session records (`Claude-Data/*/claude-code-sessions/**/local_*.json`) down from the root through `spawnedFrom.sessionId`; `--all` takes every record instead. A session's ticket is its row in the state file's Worker column, else the first non-epic `RDMST-nnnn` in its title, spawn name, branch or PR branches. A PR belongs to the ticket its title or branch names. The root finds its own ticket the same way; it is `orchestration` only when it started sessions and names no ticket (`--root-ticket` otherwise), and `unmapped` alone.
+`rollup.py` walks the desktop session records (`Claude-3p/claude-code-sessions/**/local_*.json`, and `Claude-Data/*/claude-code-sessions/**` for older sessions) down from the root through `spawnedFrom.sessionId`; `--all` takes every record instead. Each `clear_session` starts a new transcript and lists the old one in the record's `clearHistory.left`, so a pool worker has one transcript per ticket. With `--root` or `--all --group ticket`, each transcript is booked under the first `Ticket: <KEY>` line that starts a line of one of its prompts (the orchestrate Ticket brief opens with it). A transcript with none takes the session's ticket: its row in the state file's Worker column, else the first non-epic `RDMST-nnnn` in its title, spawn name, branch or PR branches. A PR belongs to the ticket its title or branch names. The root finds its own ticket the same way; it is `orchestration` only when it started sessions and names no ticket (`--root-ticket` otherwise), and `unmapped` alone.
 
 ## Capacity sizing
 
