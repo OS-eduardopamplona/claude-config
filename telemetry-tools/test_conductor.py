@@ -139,6 +139,22 @@ class Parking(unittest.TestCase):
         self.assertEqual([q["key"] for q in plan["queue"]], ["RDMST-20"])
 
 
+class Tokens(unittest.TestCase):
+    def test_a_run_tunes_the_build_tokens(self):
+        m = Machine()
+        self.addCleanup(m.dir.cleanup)
+        m.minutes(60)
+        m.orchestration("RDMST-10", "local_a")
+        gate = Path(m.dir.name) / "gate"
+        gate.mkdir()
+        (gate / "limit.json").write_text(json.dumps({"override": 3}), encoding="utf-8")
+        plan = m.decide()
+        conductor.apply(plan, m.state, gate=gate, samples=m.samples)
+        self.assertEqual((plan["tokens"]["from"], plan["tokens"]["to"]), (3, 3))
+        self.assertEqual(json.loads((gate / "limit.json").read_text(encoding="utf-8"))["tuned"]["reason"],
+                         "under 30 minutes with all 3 tokens in use")
+
+
 class Digest(unittest.TestCase):
     def setUp(self):
         self.m = Machine()

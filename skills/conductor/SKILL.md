@@ -12,18 +12,17 @@ read at Assign, and through messages, which wake them.
 
 ## Steps
 
-1. **Decide:** `python ~/.claude/telemetry-tools/conductor.py run`. It prints the plan as JSON and records it in
-   `~/.claude/orchestrations/_conductor/` (`directives.json`, `queue.json`, `state.json`).
+1. **Decide:** `python ~/.claude/telemetry-tools/conductor.py run`. It prints the plan as JSON, records it in
+   `~/.claude/orchestrations/_conductor/` (`directives.json`, `queue.json`, `state.json`), and tunes the build tokens
+   (`tokens`).
 2. **Message:** send every `messages` entry with `mcp__ccd_session_mgmt__send_message` (`session_id`, `message`). A
    refusal is a line in the reply.
-3. **Tune tokens:** when `build_gate.py --help` lists `tokens tune`, run
-   `python ~/.claude/telemetry-tools/build_gate.py tokens tune` and keep its JSON line for the reply.
-4. **Digest**, when `digest.due`: write `~/.claude/orchestrations/_conductor/digest-<today>.md` with, per orchestration,
+3. **Digest**, when `digest.due`: write `~/.claude/orchestrations/_conductor/digest-<today>.md` with, per orchestration,
    one line of its rows by status and each `waiting_eduardo` row with its notes; then each `gone` key with "type
    `orchestrate <KEY>` in a fresh session to adopt"; the `queue`; `claims` with `load`; the token count; and a warning
    first when `sampler_stale`.
-5. **Tidy:** `list_task_runs` for `conductor`, and `archive_session` each run session that is not running.
-6. **Reply** with one line per action (resumed, claims paused or reopened with the load, unparked with its slots,
+4. **Tidy:** `list_task_runs` for `conductor`, and `archive_session` each run session that is not running.
+5. **Reply** with one line per action (resumed, claims paused or reopened with the load, unparked with its slots,
    tokens changed), then the digest when due. With nothing done: `conductor: no change, load <maxed_share>, claims
    <claims>`.
 

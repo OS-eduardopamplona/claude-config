@@ -167,7 +167,7 @@ def decide(now, orchestrations, meta, samples, gate_dir, state_dir, tz=None):
     }
 
 
-def apply(plan, state_dir):
+def apply(plan, state_dir, gate=None, samples=headroom.SAMPLES):
     state_dir = Path(state_dir)
     directives = read_json(state_dir / "directives.json", {})
     for o in plan["live"]:
@@ -184,6 +184,9 @@ def apply(plan, state_dir):
     if plan["digest"]["due"]:
         state["last_digest"] = plan["today"]
     write_json(state_dir / "state.json", state)
+    if gate:
+        import build_gate
+        plan["tokens"] = build_gate.tune(Path(gate), parse_time(plan["at"]), samples=samples)
 
 
 def main():
@@ -203,7 +206,7 @@ def main():
     import rollup
     plan = decide(now, ORCHESTRATIONS, rollup.load_metadata(), headroom.SAMPLES, GATE if GATE.is_dir() else None, STATE)
     if a.cmd == "run":
-        apply(plan, STATE)
+        apply(plan, STATE, GATE if GATE.is_dir() else None)
     print(json.dumps(plan, indent=1))
 
 
