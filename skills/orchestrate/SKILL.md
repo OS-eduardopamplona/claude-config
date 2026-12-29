@@ -61,8 +61,11 @@ orchestrator-mode folder under `~/.claude/orchestrators/`, is [Adopt](reference/
 1. `get_session` "self". Unless `permissionMode` is `bypassPermissions` and the model is `claude-opus-5-5` or above,
    reply with the one line that says which, and stop.
 2. Read `<KEY>` and its sub-tasks (`parent = <KEY>`).
-3. Take the slot count (default 4) and pool size (default 12) from Eduardo's message, and record them as a Decision.
-   Workers run on `claude-opus-5-5` at high effort (his ask of 2026-12-18).
+3. **Size it.** Take the slot count and pool size from Eduardo's message. For each one he left out, run the
+   `headroom` skill's steps 1 and 2 for `<KEY>` and take its `slots` or `pool`. When he named no slot count and its
+   verdict is `wait`, reply with that verdict and its biggest `frees` item, and stop here: a full machine slows every
+   running orchestration. Record the numbers, and headroom's verdict when it ran, as a Decision. Workers run on
+   `claude-opus-5-5` at high effort (his ask of 2026-12-18).
 4. Write STATE.md from [state.md](reference/state.md), with a Tickets row per sub-task. `Family notes` is the absolute
    path of your notes folder; write `STATE.md` there as one line pointing to the state file.
 5. `CronCreate` with `durable: true`, recurring every 30 minutes at off minutes (`11,41 * * * *`), prompt
