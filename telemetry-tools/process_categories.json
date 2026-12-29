@@ -1,0 +1,18 @@
+{
+  "default": "other",
+  "rules": [
+    {"category": "test", "images": ["testhost*.exe", "vstest*.exe", "datacollector.exe"]},
+    {"category": "test", "images": ["dotnet.exe"], "cmdline": "\\btest\\b|vstest|testhost|datacollector"},
+    {"category": "build", "images": ["msbuild.exe", "vbcscompiler.exe", "csc.exe", "vbc.exe", "tracker.exe"]},
+    {"category": "build", "images": ["dotnet.exe"], "cmdline": "msbuild|vbcscompiler|roslyn|razor|\\b(build|restore|pack|publish|format|clean)\\b"},
+    {"category": "dotnet-other", "images": ["dotnet.exe"]},
+    {"category": "node", "images": ["node.exe", "esbuild.exe", "bun.exe", "deno.exe"]},
+    {"category": "git", "images": ["git.exe", "git-remote-http*.exe", "git-credential-manager*.exe", "git-lfs.exe", "gh.exe"]},
+    {"category": "shell", "images": ["bash.exe", "sh.exe", "pwsh.exe", "powershell.exe", "cmd.exe", "conhost.exe", "openconsole.exe"]},
+    {"category": "claude", "images": ["claude.exe"]},
+    {"category": "defender", "images": ["msmpeng.exe", "mssense.exe", "nissrv.exe", "mpdefendercoreservice.exe", "sense*.exe", "mpcmdrun.exe", "securityhealthservice.exe", "smartscreen.exe"]},
+    {"category": "system", "images": ["system", "registry", "memory compression", "secure system", "svchost.exe", "searchindexer.exe", "searchprotocolhost.exe", "searchfilterhost.exe", "wmiprvse.exe", "csrss.exe", "dwm.exe", "lsass.exe", "lsaiso.exe", "services.exe", "wininit.exe", "winlogon.exe", "smss.exe", "fontdrvhost.exe", "explorer.exe", "audiodg.exe", "tiworker.exe", "trustedinstaller.exe", "mousocoreworker.exe", "runtimebroker.exe", "sihost.exe", "taskhostw.exe", "ctfmon.exe", "spoolsv.exe", "compattelrunner.exe", "wudfhost.exe"]},
+    {"category": "ide", "images": ["devenv.exe", "servicehub.*.exe", "rider64.exe", "code.exe", "windowsterminal.exe"]},
+    {"category": "background", "images": ["googledrivefs.exe", "slack.exe", "zoom.exe", "chrome.exe", "msedge.exe", "msedgewebview2.exe", "ms-teams.exe", "teams.exe", "onedrive.exe", "outlook.exe", "olk.exe", "logioptionsplus_agent.exe", "intelgraphicssoftware.exe", "backgrounddownload.exe", "copilotapp*.exe", "powertoys*.exe", "microsoft.cmdpal*.exe", "teamviewer*.exe", "phoneexperiencehost.exe"]}
+  ]
+}

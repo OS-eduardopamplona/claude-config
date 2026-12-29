@@ -21,3 +21,4 @@ rules/koda.*
 !telemetry-tools/
 !telemetry-tools/*.py
 !telemetry-tools/*.html
+!telemetry-tools/*.json

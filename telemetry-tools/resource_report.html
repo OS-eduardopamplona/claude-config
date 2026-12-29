@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Machine load report</title>
+<meta name="claude:search" content="A daily report on a developer PC's load: when CPU, RAM or disk ran out, which kinds of processes, sessions, tickets and repos used the machine, how many busy sessions it takes to max it out, and leftover processes. A wide hourly stacked column chart sits under a green headline band, followed by findings, bars and tables. Also known as a resource monitor, capacity or performance digest.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121615);--ink:light-dark(#14201d,#e8ecea);--soft:light-dark(#55615d,#a3ada9);--rule:light-dark(#dde3e0,#2c3431);--card:light-dark(#ffffff,#191919);
+--hero:#00463c;--hero-ink:#ffffff;--lime:#e6f5c8;--coral:#ff6f59;--trouble:light-dark(#c2361f,#ff8a76);
+--c1:light-dark(#257de0,#338ced);--c2:light-dark(#f47230,#e76624);--c3:light-dark(#00b894,#00a888);--c4:light-dark(#f2a600,#d28e05);--c5:light-dark(#ee7fac,#e24d8b);--c6:light-dark(#008a17,#0aac23);--c7:light-dark(#6a4ce2,#9887ef);--c8:light-dark(#ec4647,#eb6263);--c9:light-dark(#9a9a9a,#6b6b6b);--c0:light-dark(#d6d9d8,#3a3f3d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.in{max-width:1240px;margin:0 auto}
+.hero{background:var(--hero);color:var(--hero-ink)}
+.hero .meta{color:var(--lime);font-size:15px;margin:0 0 10px}
+h1{font:700 clamp(32px,4.6vw,52px)/1.05 "Inter Tight",Inter,sans-serif;margin:0 0 28px;max-width:22ch}
+h2{font:700 clamp(24px,2.6vw,32px)/1.1 "Inter Tight",Inter,sans-serif;margin:0 0 6px}
+h3{font-size:17px;margin:0 0 4px}
+.lede{color:var(--soft);margin:0 0 20px;max-width:70ch}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));border-top:1px solid rgba(230,245,200,.45)}
+.fig{padding:16px 16px 4px 0;border-bottom:1px solid rgba(230,245,200,.2)}
+.fig b{display:block;font:700 clamp(28px,3.2vw,40px)/1.1 "Inter Tight",Inter,sans-serif}
+.fig b.bad{color:var(--coral)}
+.fig span{display:block;color:var(--lime);font-size:14px}
+.fig small{display:block;color:rgba(230,245,200,.8);font-size:13px;margin-top:2px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;margin:0 0 12px;font-size:14px;color:var(--soft)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.chart{position:relative}
+svg{display:block;width:100%}
+.tip{position:absolute;pointer-events:none;background:var(--card);color:var(--ink);border:1px solid var(--rule);border-radius:8px;padding:10px 12px;font-size:13px;line-height:1.45;box-shadow:0 6px 24px rgba(0,0,0,.15);min-width:190px;display:none;z-index:2}
+.tip b{display:block;margin-bottom:4px}
+.tip .r{display:flex;justify-content:space-between;gap:14px}
+.tip i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:clamp(24px,4vw,56px)}
+.item{padding:14px 0;border-top:1px solid var(--rule)}
+.item p{margin:2px 0 0;color:var(--soft)}
+.item .imp{color:var(--trouble);font-size:14px;font-weight:600}
+.bars{display:grid;gap:8px}
+.bar{display:grid;grid-template-columns:minmax(0,9.5em) minmax(0,1fr) auto;gap:10px;align-items:center;font-size:15px}
+.bar .t{height:14px;border-radius:0 4px 4px 0;background:var(--c0)}
+.bar .t>div{height:100%;border-radius:0 4px 4px 0}
+.bar .v{font-variant-numeric:tabular-nums;color:var(--soft);font-size:14px;white-space:nowrap}
+.bar.sat .n{color:var(--trouble);font-weight:600}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th{text-align:left;font-weight:600;color:var(--soft);font-size:13px;padding:8px 10px 8px 0;border-bottom:1px solid var(--rule)}
+td{padding:8px 10px 8px 0;border-bottom:1px solid var(--rule);vertical-align:top}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.muted{color:var(--soft)}
+.bad{color:var(--trouble);font-weight:600}
+.scroll{overflow-x:auto}
+section+section{border-top:1px solid var(--rule)}
+.notes{font-size:14px;color:var(--soft)}
+.notes li{margin:4px 0}
+.empty{color:var(--soft);font-style:italic}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--soft)}.stack td:empty{display:none}.bar{grid-template-columns:minmax(0,7em) minmax(0,1fr) auto}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="band hero"><div class="in">
+<p class="meta" id="meta">Machine load</p>
+<h1 id="headline">Machine load report</h1>
+<div class="figs" id="figs"></div>
+</div></header>
+
+<section class="band"><div class="in">
+<h2>Cores in use, hour by hour</h2>
+<p class="lede" id="chartLede">Average cores busy each hour, split by kind of process. The coral strip under each column marks the share of that hour's minutes that were maxed out.</p>
+<div class="legend" id="legend"></div>
+<div class="chart" id="chartWrap"><svg id="chart" role="img" aria-label="Stacked columns of cores in use per hour by process kind"></svg><div class="tip" id="tip"></div></div>
+</div></section>
+
+<section class="band"><div class="in cols">
+<div><h2>What stands out</h2><div id="findings"></div></div>
+<div><h2>What to try</h2><div id="suggestions"></div></div>
+</div></section>
+
+<section class="band"><div class="in cols">
+<div><h2>Where the CPU went</h2><p class="lede">Share of machine CPU by kind of process, with the most memory that kind held at once.</p><div class="bars" id="cats"></div></div>
+<div><h2>Where it tips over</h2><p class="lede" id="concLede">Share of minutes maxed out, by how many sessions were busy at the time (last 7 days).</p><div class="bars" id="conc"></div></div>
+</div></section>
+
+<section class="band"><div class="in">
+<h2>Tickets and repos</h2><p class="lede">CPU and peak memory each ticket's sessions used in this window.</p>
+<div class="cols"><div class="scroll"><table class="stack" id="tickets"></table></div><div class="scroll"><table class="stack" id="repos"></table></div></div>
+</div></section>
+
+<section class="band"><div class="in">
+<h2>Busiest sessions</h2>
+<div class="scroll"><table class="stack" id="sessions"></table></div>
+</div></section>
+
+<section class="band"><div class="in cols">
+<div><h2>Leftover processes</h2><p class="lede" id="leftLede">Processes still running at least 30 minutes after the session that started them ended.</p><div class="scroll"><table class="stack" id="left"></table></div></div>
+<div><h2>Process starts</h2><p class="lede" id="spawnLede"></p><div class="bars" id="spawns"></div></div>
+</div></section>
+
+<section class="band"><div class="in">
+<h2>Last 7 days</h2>
+<div class="scroll"><table class="stack" id="trend"></table></div>
+</div></section>
+
+<section class="band"><div class="in">
+<h2>How this is measured</h2>
+<ul class="notes" id="notes"></ul>
+</div></section>
+
+<script>
+{
+const D=/*DATA*/null;
+const R=D.report,F=D.findings||{};
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+const $=id=>document.getElementById(id);
+const n1=v=>v==null?'–':(+v).toLocaleString(undefined,{maximumFractionDigits:1});
+const n0=v=>v==null?'–':Math.round(+v).toLocaleString();
+const pct=(a,b)=>b?Math.round(100*a/b):0;
+const T=R.thresholds;
+const G=[
+{k:'build',n:'Build',c:['build'],v:'--c1'},
+{k:'test',n:'Tests',c:['test'],v:'--c2'},
+{k:'node',n:'Node',c:['node'],v:'--c3'},
+{k:'shellgit',n:'Shell and git',c:['shell','git'],v:'--c4'},
+{k:'claude',n:'Claude',c:['claude'],v:'--c5'},
+{k:'background',n:'Background apps',c:['background'],v:'--c6'},
+{k:'defender',n:'Defender',c:['defender'],v:'--c7'},
+{k:'system',n:'Windows',c:['system'],v:'--c8'},
+{k:'other',n:'Other',c:[],v:'--c9'}];
+const groupOf=c=>G.find(g=>g.c.includes(c))||G[G.length-1];
+const OLD={n:'Not categorized (old sampler)',v:'--c0'};
+const label=c=>({'dotnet-other':'dotnet (other)',ide:'IDEs',other:'Other',system:'Windows',background:'Background apps',defender:'Defender',claude:'Claude',shell:'Shell',git:'Git',node:'Node',test:'Tests',build:'Build'})[c]||c;
+const day=s=>new Date(s+'T12:00:00').toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short'});
+
+const days=R.window.days;
+$('meta').textContent=`Machine load · ${days.length>1?day(days[0])+' to '+day(days[days.length-1]):day(days[0]||R.window.since)} · ${R.cores} cores, ${n0(R.ram_gb)} GB RAM · generated ${new Date(R.generated).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'})}`;
+const m=R.maxed,share=pct(m.any,R.minutes);
+const lim=[['CPU',m.cpu],['RAM',m.memory],['disk',m.disk]].sort((a,b)=>b[1]-a[1]);
+$('headline').textContent=F.headline||(m.any?`Maxed out ${share}% of the time, mostly on ${lim[0][0]}`:'Never maxed out in this window');
+
+const sat=R.saturation_busy_sessions,def=R.defender.days.length?R.defender.days[R.defender.days.length-1].share_pct:null;
+const figs=[
+{b:`${share}%`,bad:share>=25,s:'of minutes maxed out',x:`CPU ${n0(m.cpu)} · RAM ${n0(m.memory)} · disk ${n0(m.disk)} min`},
+{b:`${n1(R.peak_mem_gb)} GB`,bad:R.peak_mem_gb>=R.ram_gb*T.mem_pct/100,s:`peak RAM in use of ${n0(R.ram_gb)}`,x:R.pages_per_s_avg!=null?`paging ${n0(R.pages_per_s_avg)} pages/s on average`:'paging not measured yet'},
+{b:sat==null?'Not reached':`${sat} busy`,bad:sat!=null&&sat<=2,s:'sessions when it maxes out half the time',x:`busy = ≥ ${T.busy_core_share} core, last 7 days`},
+{b:def==null?'–':`${n1(def)}%`,bad:def!=null&&def>T.defender_pct,s:'of CPU spent in Defender',x:R.defender.suggest_dev_drive?'over 10% all week: ask IT for a Dev Drive':`${R.defender.over_days} of ${R.defender.days.length} days over ${T.defender_pct}%`},
+{b:`${n0(R.coverage_pct)}%`,bad:false,s:'of machine CPU seen by the sampler',x:`${n0(R.machine_cpu_h)} core-hours in total`}];
+$('figs').innerHTML=figs.map(f=>`<div class="fig"><b class="${f.bad?'bad':''}">${esc(f.b)}</b><span>${esc(f.s)}</span><small>${esc(f.x)}</small></div>`).join('');
+
+const H=R.hours.map(h=>{const seg={};for(const[c,v]of Object.entries(h.categories||{})){const g=groupOf(c);seg[g.k]=(seg[g.k]||0)+v}return{...h,seg}});
+const hasOld=H.some(h=>h.uncategorized>0);
+$('legend').innerHTML=G.concat(hasOld?[OLD]:[]).map(g=>`<span><i style="background:var(${g.v})"></i>${esc(g.n)}</span>`).join('')+`<span><i style="background:var(--coral)"></i>Maxed-out minutes</span>`;
+const svg=$('chart'),tip=$('tip'),wrap=$('chartWrap');
+const draw=()=>{
+const W=svg.clientWidth||800,ht=Math.max(240,Math.min(360,W*.42)),top=10,strip=18,bottom=40,left=34,right=8;
+const ph=ht-top-bottom-strip-6,cores=R.cores||1,n=H.length||1,cw=(W-left-right)/n,bw=Math.max(1,cw-Math.min(4,cw*.25));
+const y=v=>top+ph-ph*Math.min(v,cores)/cores;
+let s=`<line x1="${left}" x2="${W-right}" y1="${y(cores)}" y2="${y(cores)}" stroke="var(--rule)" stroke-dasharray="4 4"/><text x="${left-6}" y="${y(cores)+4}" text-anchor="end" font-size="12" fill="var(--soft)">${cores}</text>`;
+s+=`<line x1="${left}" x2="${W-right}" y1="${y(cores/2)}" y2="${y(cores/2)}" stroke="var(--rule)"/><text x="${left-6}" y="${y(cores/2)+4}" text-anchor="end" font-size="12" fill="var(--soft)">${cores/2}</text>`;
+s+=`<line x1="${left}" x2="${W-right}" y1="${y(0)}" y2="${y(0)}" stroke="var(--soft)"/><text x="${left-6}" y="${y(0)+4}" text-anchor="end" font-size="12" fill="var(--soft)">0</text>`;
+let lastDay=null,lastLabel=-1e9;
+H.forEach((h,i)=>{
+const x=left+i*cw+(cw-bw)/2;let base=0;
+const parts=G.map(g=>[g,h.seg[g.k]||0]).concat(hasOld?[[OLD,h.uncategorized||0]]:[]);
+for(const[g,v]of parts){if(v<=0)continue;const y0=y(base),y1=y(base+v),hgt=y0-y1-(base>0?2:0);if(hgt>0.5)s+=`<rect x="${x}" y="${y1}" width="${bw}" height="${hgt}" fill="var(${g.v})"/>`;base+=v}
+const mx=(h.maxed&&h.maxed.any)||0,sh=h.minutes?mx/h.minutes:0;
+if(sh>0)s+=`<rect x="${x}" y="${top+ph+6+strip*(1-sh)}" width="${bw}" height="${strip*sh}" fill="var(--coral)"/>`;
+if(h.date!==lastDay){if(i>0)s+=`<line x1="${left+i*cw}" x2="${left+i*cw}" y1="${top}" y2="${top+ph+strip+6}" stroke="var(--rule)"/>`;
+if(left+i*cw-lastLabel>70){s+=`<text x="${left+i*cw+2}" y="${ht-6}" font-size="12" fill="var(--soft)">${esc(day(h.date))}</text>`;lastLabel=left+i*cw}lastDay=h.date}
+if(h.hour%6===0&&cw*6>34)s+=`<text x="${left+i*cw+cw/2}" y="${top+ph+strip+20}" text-anchor="middle" font-size="12" fill="var(--soft)">${String(h.hour).padStart(2,'0')}h</text>`;
+});
+s+=`<rect id="hit" x="${left}" y="${top}" width="${W-left-right}" height="${ph+strip+6}" fill="transparent"/>`;
+svg.setAttribute('viewBox',`0 0 ${W} ${ht}`);svg.setAttribute('height',ht);svg.innerHTML=s;
+svg.onmousemove=e=>{const r=svg.getBoundingClientRect(),i=Math.floor((e.clientX-r.left-left)/cw);const h=H[i];if(!h){tip.style.display='none';return}
+const rows=G.map(g=>[g,h.seg[g.k]||0]).concat(hasOld?[[OLD,h.uncategorized||0]]:[]).filter(p=>p[1]>=.05).sort((a,b)=>b[1]-a[1]);
+const mx=h.maxed||{};
+tip.innerHTML=`<b>${esc(day(h.date))}, ${String(h.hour).padStart(2,'0')}:00</b><div class="r"><span>Cores in use</span><span>${n1(h.cores_avg)}</span></div>`+rows.map(([g,v])=>`<div class="r"><span><i style="background:var(${g.v})"></i>${esc(g.n)}</span><span>${n1(v)}</span></div>`).join('')+
+`<div class="r"><span>Maxed out</span><span>${n0(mx.any||0)} of ${n0(h.minutes)} min</span></div><div class="r"><span>Peak RAM in use</span><span>${n1(h.mem_gb_max)} GB</span></div><div class="r"><span>Busy sessions, max</span><span>${n0(h.busy_max)}</span></div>`;
+tip.style.display='block';const tw=tip.offsetWidth,px=e.clientX-wrap.getBoundingClientRect().left;tip.style.left=Math.max(0,Math.min(px+14,wrap.clientWidth-tw))+'px';tip.style.top='10px'};
+svg.onmouseleave=()=>tip.style.display='none';
+};
+const ro=new ResizeObserver(draw);ro.observe(svg);
+if(!H.length)$('chartLede').textContent='No samples in this window.';
+
+const items=(arr,el,imp)=>{$(el).innerHTML=(arr&&arr.length)?arr.map(f=>`<div class="item"><h3>${esc(f.title)}</h3><p>${esc(f.detail)}</p>${imp&&f.impact?`<div class="imp">${esc(f.impact)}</div>`:''}</div>`).join(''):'<p class="empty">No findings were written for this window.</p>'};
+items(F.findings,'findings');items(F.suggestions,'suggestions',true);
+
+const cats=R.categories.filter(c=>c.cpu_h>0||c.private_gb_max>0);
+const cmax=Math.max(1,...cats.map(c=>c.share_pct||0));
+$('cats').innerHTML=cats.length?cats.map(c=>`<div class="bar"><span>${esc(label(c.category))}</span><div class="t" style="background:none"><div style="width:${(c.share_pct||0)/cmax*100}%;background:var(${groupOf(c.category).v})"></div></div><span class="v">${n1(c.share_pct)}% · ${n1(c.private_gb_max)} GB</span></div>`).join(''):'<p class="empty">No categorized samples yet; the new sampler started today.</p>';
+
+$('conc').innerHTML=R.concurrency.length?R.concurrency.map(c=>`<div class="bar ${c.busy===sat?'sat':''}"><span class="n">${c.busy} busy</span><div class="t"><div style="width:${c.maxed_pct}%;background:var(--coral)"></div></div><span class="v">${n0(c.maxed_pct)}% of ${n0(c.minutes)} min</span></div>`).join(''):'<p class="empty">No samples.</p>';
+$('concLede').textContent=`Share of minutes maxed out, by how many sessions were busy (each using at least ${T.busy_core_share} core) at the time, over the last 7 days. ${sat==null?'No count was maxed out at least half the time.':`From ${sat} busy sessions the machine is maxed out at least half the time.`}`;
+
+const table=(el,head,rows,empty)=>{$(el).innerHTML=rows.length?`<thead><tr>${head.map(h=>`<th class="${h[1]||''}">${esc(h[0])}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map((v,i)=>`<td class="${head[i][1]||''}">${v}</td>`).join('')}</tr>`).join('')}</tbody>`:`<tbody><tr><td class="empty">${esc(empty)}</td></tr></tbody>`};
+table('tickets',[['Ticket'],['Sessions','num'],['CPU core-h','num'],['Peak GB','num']],R.tickets.map(t=>[esc(t.ticket),n0(t.sessions),n1(t.cpu_h),n1(t.private_gb_max)]),'No sessions sampled.');
+table('repos',[['Repo'],['CPU core-h','num'],['Peak GB','num']],R.repos.map(t=>[esc(t.repo),n1(t.cpu_h),n1(t.private_gb_max)]),'No sessions sampled.');
+table('sessions',[['Session'],['Ticket'],['Repo'],['CPU core-h','num'],['Busy min','num'],['Peak GB','num']],R.sessions.map(s=>[esc(s.title||s.session),esc(s.ticket||'–'),esc(s.repo),n1(s.cpu_h),n0(s.busy_minutes),n1(s.private_gb_max)]),'No sessions sampled.');
+table('left',[['Session'],['Processes'],['Minutes','num'],['Peak GB','num']],R.leftovers.map(l=>[esc(l.title||l.session),esc(l.images.slice(0,4).map(([e,k])=>k>1?`${e} ×${k}`:e).join(', ')),n0(l.minutes),n1(l.private_gb_max)]),'None in this window.');
+
+$('spawnLede').textContent=R.spawns_per_min==null?'Not measured yet.':`About ${n0(R.spawns_per_min)} new processes a minute that lived long enough to be seen (2 s samples). These are the most frequent.`;
+const smax=Math.max(1,...R.spawn_images.map(s=>s[1]));
+$('spawns').innerHTML=R.spawn_images.map(([e,k])=>`<div class="bar"><span>${esc(e)}</span><div class="t" style="background:none"><div style="width:${k/smax*100}%;background:var(--c9)"></div></div><span class="v">${n0(k)}</span></div>`).join('');
+
+table('trend',[['Day'],['CPU core-h','num'],['Maxed min','num'],['CPU','num'],['RAM','num'],['Disk','num'],['Busy max','num'],['Defender','num']],
+R.trend.map(t=>[esc(day(t.date))+(t.categorized?'':' <span class="muted">(old sampler)</span>'),n1(t.machine_cpu_h),`<span class="${(t.maxed.any||0)>60?'bad':''}">${n0(t.maxed.any||0)}</span>`,n0(t.maxed.cpu||0),n0(t.maxed.memory||0),n0(t.maxed.disk||0),n0(t.busy_max),t.defender_pct==null?'–':`<span class="${t.defender_pct>T.defender_pct?'bad':''}">${n1(t.defender_pct)}%</span>`]),'No days yet.');
+
+const notes=[`A minute is maxed out when CPU averages ${T.cpu_pct}% or more, RAM in use reaches ${T.mem_pct}% of physical memory, or the disk is idle less than ${T.disk_idle_pct}% of the time.`,
+'The sampler reads every process every 2 seconds, without admin rights, and writes one line a minute. Processes that start and exit between two reads are missed.',
+`A leftover is a process still running ${T.leftover_min} minutes after the session that started it ended. Build servers normally linger 10 to 15 minutes.`,
+'Defender share is Defender and endpoint protection CPU as a share of all machine CPU on that day.'].concat(R.notes||[]);
+$('notes').innerHTML=notes.map(n=>`<li>${esc(n)}</li>`).join('');
+}
+</script>
+</body>
+</html>
