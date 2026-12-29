@@ -1,7 +1,9 @@
 import argparse
 import ctypes
+import glob
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -16,11 +18,18 @@ sys.path.insert(0, str(Path(__file__).parent))
 HOME = Path.home() / ".claude"
 GATE = HOME / "telemetry" / "build-gate"
 SAMPLES = HOME / "telemetry" / "resources"
+ORCHESTRATIONS = HOME / "orchestrations"
 HISTORY_DAYS = 7
 DEFAULT_TOKENS = 3
 LEASE_HOURS = 3.0
 POLL_S = 15.0
 MEASURE_EVERY = timedelta(hours=1)
+TUNE_WINDOW = timedelta(hours=24)
+TUNE_MIN_MINUTES = 30
+TUNE_ADD_BELOW = 0.05
+TUNE_REMOVE_ABOVE = 0.10
+TUNE_MIN_TOKENS = 1
+TUNE_MAX_TOKENS = 8
 MUTEX_TIMEOUT_S = 60
 REPLACE_TRIES = 20
 TOKEN_ENV = "BUILD_GATE_TOKEN"
@@ -145,7 +154,8 @@ def write_json(path, data):
 
 
 def load(gate):
-    return read_json(gate / "state.json", {"held": [], "waiting": []})
+    state = read_json(gate / "state.json", {})
+    return {"held": state.get("held", []), "waiting": state.get("waiting", []), "served": state.get("served", {})}
 
 
 def log(gate, events):
@@ -170,14 +180,58 @@ def events(gate):
 
 
 def event(name, r, at, **extra):
-    return {"at": iso(at), "event": name, "id": r["id"], "session": r.get("session"), "label": r.get("label"), **extra}
+    return {"at": iso(at), "event": name, "id": r["id"], "session": r.get("session"), "owner": r.get("owner"),
+            "label": r.get("label"), **extra}
 
 
-def record(label, session=None, first=False, lease_h=LEASE_HOURS):
+def record(label, session=None, first=False, lease_h=LEASE_HOURS, owner=None):
     pid = os.getpid()
     return {"id": uuid.uuid4().hex, "session": session if session is not None else os.environ.get(SESSION_ENV),
-            "label": label, "cwd": os.getcwd(), "pid": pid, "pid_start": process_start(pid), "first": first,
-            "lease_h": lease_h}
+            "owner": owner, "label": label, "cwd": os.getcwd(), "pid": pid, "pid_start": process_start(pid),
+            "first": first, "lease_h": lease_h}
+
+
+def session_records():
+    import rollup
+    return [str(rollup.LOCAL_APP_DATA / p) for p in rollup.SESSION_RECORDS]
+
+
+def orchestrators(orchestrations):
+    found = {}
+    for f in Path(orchestrations).glob("*/STATE.md"):
+        m = re.search(r"^Orchestrator:\s*(local_[\w-]+)", f.read_text(encoding="utf-8", errors="replace"), re.M)
+        if m:
+            found[m.group(1)] = f.parent.name
+    return found
+
+
+def owner_of(session, orchestrations=ORCHESTRATIONS, patterns=None):
+    if not session:
+        return None
+    keys = orchestrators(orchestrations)
+    patterns = session_records() if patterns is None else patterns
+    sid, root, seen = session, session, set()
+    while sid and sid not in seen:
+        if sid in keys:
+            return keys[sid]
+        seen.add(sid)
+        root = sid
+        found = [f for p in patterns for f in glob.glob(p.replace("local_*", sid))]
+        r = read_json(Path(found[0]), {}) if found else {}
+        sid = r.get("parentSessionId") or (r.get("spawnedFrom") or {}).get("sessionId")
+    return root
+
+
+def in_turn(waiting, served):
+    firsts = sorted((r for r in waiting if r.get("first")), key=lambda r: (r["queued"], r["id"]))
+    groups = {}
+    for r in sorted((r for r in waiting if not r.get("first")), key=lambda r: (r["queued"], r["id"])):
+        groups.setdefault(r.get("owner") or "", []).append(r)
+    turns = sorted(groups, key=lambda g: (served.get(g, ""), groups[g][0]["queued"]))
+    order = list(firsts)
+    while any(groups.values()):
+        order += [groups[g].pop(0) for g in turns if groups[g]]
+    return order
 
 
 def holds(r):
@@ -193,9 +247,8 @@ def prune(state, now):
             reclaimed.append(event("reclaimed", r, now, reason="lease"))
         else:
             held.append(r)
-    waiting = sorted((r for r in state["waiting"] if alive(r["pid"], r.get("pid_start"))),
-                     key=lambda r: (not r.get("first"), r["queued"], r["id"]))
-    return {"held": held, "waiting": waiting}, reclaimed
+    waiting = in_turn([r for r in state["waiting"] if alive(r["pid"], r.get("pid_start"))], state["served"])
+    return {"held": held, "waiting": waiting, "served": state["served"]}, reclaimed
 
 
 def enter(gate, me, tokens, now):
@@ -207,13 +260,13 @@ def enter(gate, me, tokens, now):
             mine = next((r for r in state["waiting"] if r["id"] == me["id"]), None)
             if mine is None:
                 mine = {**me, "queued": iso(now)}
-                state["waiting"].append(mine)
-                state["waiting"].sort(key=lambda r: (not r.get("first"), r["queued"], r["id"]))
+                state["waiting"] = in_turn(state["waiting"] + [mine], state["served"])
             free = tokens - len(state["held"])
             got = free > 0 and mine in state["waiting"][:free]
             if got:
                 state["waiting"].remove(mine)
                 state["held"].append({**mine, "acquired": iso(now)})
+                state["served"][mine.get("owner") or ""] = iso(now)
                 waited = (now - parse(mine["queued"])).total_seconds()
                 changes.append(event("acquired", mine, now, waited_s=round(waited), tokens=tokens))
         write_json(gate / "state.json", state)
@@ -246,8 +299,9 @@ def snapshot(gate, now):
         return None
     with mutex(gate):
         state, _ = prune(load(gate), now)
-        override = read_json(gate / "limit.json", {}).get("override")
-    return {**state, "override": override}
+        cfg = read_json(gate / "limit.json", {})
+    return {"held": state["held"], "waiting": state["waiting"], "override": cfg.get("override"),
+            "pinned": bool(cfg.get("pinned")), "tuned": cfg.get("tuned")}
 
 
 def tokens_for(k, override):
@@ -281,11 +335,71 @@ def limit(gate, now, measure=None):
     return tokens_for(k, cfg.get("override"))
 
 
-def set_override(gate, tokens):
+def set_override(gate, tokens, pinned=False):
     with mutex(gate):
         cfg = read_json(gate / "limit.json", {})
-        cfg["override"] = tokens
+        cfg["override"], cfg["pinned"] = tokens, pinned
         write_json(gate / "limit.json", cfg)
+
+
+def tokens_in_use(evs, windows, held):
+    if not windows:
+        return []
+    spans = {}
+    for e in evs:
+        if e["event"] == "acquired":
+            spans[e["id"]] = [parse(e["at"]), None]
+        elif e["event"] in ("released", "reclaimed") and e["id"] in spans and spans[e["id"]][1] is None:
+            spans[e["id"]][1] = parse(e["at"])
+    first, last = windows[0][0], windows[-1][1]
+    spans = [(since, until) for token, (since, until) in spans.items()
+             if since < last and (until is None and token in held or until is not None and until > first)]
+    use = []
+    for start, end in windows:
+        seconds = sum(max(0.0, (min(end, until or end) - max(start, since)).total_seconds())
+                      for since, until in spans)
+        use.append(int(seconds / (end - start).total_seconds() + 0.5))
+    return use
+
+
+def tune(gate, now, samples=SAMPLES, measure=None):
+    import headroom
+    gate = Path(gate)
+    with mutex(gate):
+        state, reclaimed = prune(load(gate), now)
+        write_json(gate / "state.json", state)
+        log(gate, reclaimed)
+    current = limit(gate, now, measure)["value"]
+    decision = {"from": current, "to": current, "minutes": 0, "share": None, "at": iso(now)}
+    if read_json(gate / "limit.json", {}).get("pinned"):
+        decision["reason"] = "pinned"
+    else:
+        windows, maxed = [], []
+        for ts, d in headroom.read_minutes(samples, now - TUNE_WINDOW, now):
+            windows.append((ts - timedelta(seconds=d.get("interval_s") or 60), ts))
+            maxed.append(headroom.is_maxed(d.get("machine") or {}))
+        held = {r["id"] for r in state["held"]}
+        full = [m for n, m in zip(tokens_in_use(events(gate), windows, held), maxed) if n == current]
+        decision["minutes"] = len(full)
+        if len(full) < TUNE_MIN_MINUTES:
+            decision["reason"] = f"under {TUNE_MIN_MINUTES} minutes with all {current} tokens in use"
+        else:
+            share = sum(full) / len(full)
+            decision["share"] = round(share, 3)
+            if share < TUNE_ADD_BELOW and current < TUNE_MAX_TOKENS:
+                decision["to"], decision["reason"] = current + 1, f"maxed under {TUNE_ADD_BELOW:.0%}"
+            elif share > TUNE_REMOVE_ABOVE and current > TUNE_MIN_TOKENS:
+                decision["to"], decision["reason"] = current - 1, f"maxed over {TUNE_REMOVE_ABOVE:.0%}"
+            else:
+                decision["reason"] = "held"
+    with mutex(gate):
+        cfg = read_json(gate / "limit.json", {})
+        if decision["to"] != decision["from"]:
+            cfg["override"] = decision["to"]
+        cfg["tuned"] = decision
+        write_json(gate / "limit.json", cfg)
+        log(gate, [{"event": "tuned", **decision}])
+    return decision
 
 
 def say(text):
@@ -313,12 +427,20 @@ def spawn(argv, env):
         return None
 
 
-def run(argv, label, first, lease_h, gate, poll_s):
+def resolve_owner(session):
+    try:
+        return owner_of(session)
+    except Exception:
+        return None
+
+
+def run(argv, label, first, lease_h, gate, poll_s, owner=None):
     if inside_token(gate, utcnow()):
         say("inside a held token, no wait")
         p = spawn(argv, os.environ.copy())
         return p.wait() if p else EXIT_NOT_STARTED
     me = record(label or " ".join(argv)[:80], first=first, lease_h=lease_h)
+    me["owner"] = owner or resolve_owner(me["session"])
     queued = time.monotonic()
     code = EXIT_NOT_STARTED
     try:
@@ -349,14 +471,19 @@ def status_lines(gate, now):
     s = snapshot(gate, now) or {"held": [], "waiting": [], "override": None}
     tokens = limit(gate, now)
     k = tokens.get("k") or {}
-    lines = [f"tokens {tokens['value']} ({tokens['source']}; headroom k {k.get('value')}"
-             f"{'' if k.get('measured') else ', unmeasured'})"]
+    lines = [f"tokens {tokens['value']} ({tokens['source']}{', pinned' if s.get('pinned') else ''}; "
+             f"headroom k {k.get('value')}{'' if k.get('measured') else ', unmeasured'})"]
+    if s.get("tuned"):
+        t = s["tuned"]
+        lines.append(f"last tune {t['at'][:16]}Z: {t['from']} -> {t['to']}, {t['reason']}")
     for r in s["held"]:
         age = (now - parse(r["acquired"])).total_seconds()
-        lines.append(f"held {r.get('session') or '-'} {minutes(age)} {r['label']!r} in {r.get('cwd')}")
+        lines.append(f"held {r.get('owner') or '-'} {r.get('session') or '-'} {minutes(age)} {r['label']!r}"
+                     f" in {r.get('cwd')}")
     for i, r in enumerate(s["waiting"], 1):
         age = (now - parse(r["queued"])).total_seconds()
-        lines.append(f"waiting {i} {r.get('session') or '-'} {minutes(age)} {r['label']!r}{' first' if r.get('first') else ''}")
+        lines.append(f"waiting {i} {r.get('owner') or '-'} {r.get('session') or '-'} {minutes(age)} {r['label']!r}"
+                     f"{' first' if r.get('first') else ''}")
     day = [e["waited_s"] for e in events(gate) if e["event"] == "acquired" and parse(e["at"]) >= now - timedelta(days=1)]
     if day:
         day.sort()
@@ -368,33 +495,41 @@ def status_lines(gate, now):
 def main():
     ap = argparse.ArgumentParser(description="Machine-wide gate for builds, test runs and sweeps.")
     ap.add_argument("--gate", type=Path, default=GATE, help=argparse.SUPPRESS)
+    ap.add_argument("--samples", type=Path, default=SAMPLES, help=argparse.SUPPRESS)
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run", help="wait for a build token, run the command, release the token")
     r.add_argument("--label", help="what the command is, shown in status")
     r.add_argument("--first", action="store_true", help="go ahead of other waiters: a ready PR's reaction")
+    r.add_argument("--owner", help="whose turn the run takes; default: the session's orchestration, else its root")
     r.add_argument("--lease", type=float, default=LEASE_HOURS, help="hours before a live holder's token is reclaimed")
     r.add_argument("--poll", type=float, default=POLL_S, help=argparse.SUPPRESS)
     r.add_argument("--gate", type=Path, default=argparse.SUPPRESS, help=argparse.SUPPRESS)
     r.add_argument("command", nargs=argparse.REMAINDER)
     st = sub.add_parser("status", help="tokens, holders and waiters")
     st.add_argument("--json", action="store_true")
-    t = sub.add_parser("tokens", help="show the token count, or override it: a number, or auto to clear")
+    t = sub.add_parser("tokens", help="show the token count; set it (a number), clear it (auto), or tune it (tune)")
     t.add_argument("value", nargs="?")
+    t.add_argument("--pin", action="store_true", help="with a number: tune leaves the count alone until auto")
     a = ap.parse_args()
     if a.cmd == "run":
         argv = a.command[1:] if a.command[:1] == ["--"] else a.command
         if not argv:
             ap.error("run needs a command after --")
-        sys.exit(run(argv, a.label, a.first, a.lease, a.gate, a.poll))
+        sys.exit(run(argv, a.label, a.first, a.lease, a.gate, a.poll, a.owner))
     if a.cmd == "status":
         now = utcnow()
         if a.json:
-            print(json.dumps({"tokens": limit(a.gate, now), **(snapshot(a.gate, now) or {})}, indent=1))
+            s = snapshot(a.gate, now) or {"held": [], "waiting": [], "override": None, "pinned": False, "tuned": None}
+            print(json.dumps({"tokens": limit(a.gate, now), **s}, indent=1))
         else:
             print("\n".join(status_lines(a.gate, now)))
         return
+    if a.value == "tune":
+        print(json.dumps(tune(a.gate, utcnow(), a.samples)))
+        return
     if a.value is not None:
-        set_override(a.gate, None if a.value == "auto" else max(1, int(a.value)))
+        auto = a.value == "auto"
+        set_override(a.gate, None if auto else max(1, int(a.value)), pinned=a.pin and not auto)
     print(json.dumps(limit(a.gate, utcnow())))
 
 

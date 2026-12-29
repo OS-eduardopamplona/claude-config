@@ -142,6 +142,88 @@ class Tokens(Gate):
         self.assertIsNone(gate.snapshot(self.dir, NOW))
 
 
+class FairShare(Gate):
+    def at(self, seconds):
+        return NOW + timedelta(seconds=seconds)
+
+    def test_a_free_token_goes_round_robin_across_owners_not_first_come(self):
+        h = self.request("h")
+        a1, a2 = self.request("a1", owner="RDMST-1"), self.request("a2", owner="RDMST-1")
+        b1 = self.request("b1", owner="RDMST-2")
+        self.enter(h)
+        for i, r in enumerate((a1, a2, b1), 1):
+            self.enter(r, self.at(i))
+        gate.leave(self.dir, h["id"], self.at(4))
+        self.assertTrue(self.enter(a1, self.at(5)))
+        gate.leave(self.dir, a1["id"], self.at(6))
+        self.assertFalse(self.enter(a2, self.at(7)))
+        self.assertTrue(self.enter(b1, self.at(8)))
+
+    def test_waiters_with_no_owner_take_one_turn_between_them(self):
+        h = self.request("h", owner="RDMST-1")
+        x1, x2, b1 = self.request("x1"), self.request("x2"), self.request("b1", owner="RDMST-2")
+        self.enter(h)
+        for i, r in enumerate((x1, x2, b1), 1):
+            self.enter(r, self.at(i))
+        gate.leave(self.dir, h["id"], self.at(4))
+        self.assertTrue(self.enter(x1, self.at(5)))
+        gate.leave(self.dir, x1["id"], self.at(6))
+        self.assertFalse(self.enter(x2, self.at(7)))
+        self.assertTrue(self.enter(b1, self.at(8)))
+
+    def test_a_first_waiter_goes_ahead_even_of_an_owner_whose_turn_it_is(self):
+        b0 = self.request("b0", owner="RDMST-2")
+        a1, b1 = self.request("a1", owner="RDMST-1"), self.request("b1", owner="RDMST-2", first=True)
+        self.enter(b0)
+        self.enter(a1, self.at(1))
+        self.enter(b1, self.at(2))
+        gate.leave(self.dir, b0["id"], self.at(3))
+        self.assertFalse(self.enter(a1, self.at(4)))
+        self.assertTrue(self.enter(b1, self.at(5)))
+
+    def test_status_lists_waiters_in_the_order_they_will_be_served(self):
+        self.enter(self.request("h", owner="RDMST-1"))
+        for i, (label, owner) in enumerate((("a1", "RDMST-1"), ("a2", "RDMST-1"), ("b1", "RDMST-2")), 1):
+            self.enter(self.request(label, owner=owner), self.at(i))
+        s = gate.snapshot(self.dir, self.at(4))
+        self.assertEqual([r["label"] for r in s["waiting"]], ["b1", "a1", "a2"])
+
+
+class Owner(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        root = Path(d.name)
+        self.records = root / "records" / "profile" / "account"
+        self.records.mkdir(parents=True)
+        self.patterns = [str(root / "records" / "*" / "*" / "local_*.json")]
+        self.orchestrations = root / "orchestrations"
+        (self.orchestrations / "RDMST-9").mkdir(parents=True)
+        (self.orchestrations / "RDMST-9" / "STATE.md").write_text(
+            "# RDMST-9 orchestration\nOrchestrator: local_orch since 2026-12-29. Family notes: x\n", encoding="utf-8")
+        self.session("local_w1", spawnedFrom={"sessionId": "local_orch", "name": "rdmst-9-w1"})
+        self.session("local_sub", parentSessionId="local_w1")
+        self.session("local_side", spawnedFrom={"sessionId": "local_top"})
+
+    def session(self, sid, **fields):
+        (self.records / f"{sid}.json").write_text(json.dumps({"sessionId": sid, **fields}), encoding="utf-8")
+
+    def owner(self, sid):
+        return gate.owner_of(sid, self.orchestrations, self.patterns)
+
+    def test_a_workers_builds_belong_to_its_orchestration(self):
+        self.assertEqual(self.owner("local_w1"), "RDMST-9")
+        self.assertEqual(self.owner("local_sub"), "RDMST-9")
+        self.assertEqual(self.owner("local_orch"), "RDMST-9")
+
+    def test_a_session_outside_every_orchestration_is_owned_by_its_root(self):
+        self.assertEqual(self.owner("local_side"), "local_top")
+        self.assertEqual(self.owner("local_alone"), "local_alone")
+
+    def test_a_build_with_no_session_has_no_owner(self):
+        self.assertIsNone(self.owner(None))
+
+
 class Count(Gate):
     def test_the_token_count_is_headrooms_measured_k_and_never_below_one(self):
         self.dir.mkdir(parents=True)
@@ -182,6 +264,147 @@ class Count(Gate):
         self.assertEqual(gate.limit(self.dir, NOW, lambda: {"value": 1, "measured": True})["value"], 1)
 
 
+class Tune(Gate):
+    def setUp(self):
+        super().setUp()
+        self.samples = self.dir.parent / "resources"
+        self.samples.mkdir()
+        self.clock = NOW - timedelta(hours=20)
+
+    def busy(self, tokens, minutes, maxed=0):
+        start = self.clock
+        held = [self.request(f"h{i}") for i in range(tokens)]
+        for r in held:
+            gate.enter(self.dir, r, tokens, start)
+        for i in range(1, minutes + 1):
+            ts = start + timedelta(minutes=i)
+            line = {"ts": ts.isoformat(), "interval_s": 60,
+                    "machine": {"cpu_pct_avg": 90.0 if i <= maxed else 40.0, "mem_total_gb": 32.0,
+                                "mem_used_gb_max": 10.0, "disk_idle_pct_avg": 70.0}}
+            with open(self.samples / f"samples-{ts.date()}.jsonl", "a", encoding="utf-8") as fh:
+                fh.write(json.dumps(line) + "\n")
+        self.clock = start + timedelta(minutes=minutes, seconds=30)
+        for r in held:
+            gate.leave(self.dir, r["id"], self.clock)
+        self.clock += timedelta(minutes=5)
+
+    def tune(self, **kw):
+        return gate.tune(self.dir, NOW, self.samples, **kw)
+
+    def test_a_quiet_machine_at_the_full_count_gets_one_more_token(self):
+        gate.set_override(self.dir, 3)
+        self.busy(3, 40)
+        d = self.tune()
+        self.assertEqual((d["from"], d["to"], d["minutes"], d["share"]), (3, 4, 40, 0.0))
+        self.assertEqual(gate.limit(self.dir, NOW)["value"], 4)
+
+    def test_a_machine_maxed_in_over_a_tenth_of_the_full_count_minutes_loses_a_token(self):
+        gate.set_override(self.dir, 3)
+        self.busy(3, 40, maxed=6)
+        d = self.tune()
+        self.assertEqual((d["from"], d["to"], d["share"]), (3, 2, 0.15))
+
+    def test_between_five_and_ten_percent_maxed_the_count_stays(self):
+        gate.set_override(self.dir, 3)
+        self.busy(3, 40, maxed=3)
+        self.assertEqual((self.tune()["to"]), 3)
+
+    def test_under_thirty_minutes_at_the_full_count_changes_nothing(self):
+        gate.set_override(self.dir, 3)
+        self.busy(3, 29)
+        d = self.tune()
+        self.assertEqual((d["to"], d["minutes"], d["share"]), (3, 29, None))
+
+    def test_only_minutes_with_every_token_in_use_count(self):
+        gate.set_override(self.dir, 3)
+        self.busy(2, 60, maxed=60)
+        self.busy(3, 40)
+        d = self.tune()
+        self.assertEqual((d["to"], d["minutes"]), (4, 40))
+
+    def test_minutes_older_than_a_day_do_not_count(self):
+        gate.set_override(self.dir, 3)
+        self.clock = NOW - timedelta(hours=30)
+        self.busy(3, 40)
+        self.assertEqual(self.tune()["minutes"], 0)
+
+    def test_an_acquire_whose_holder_vanished_without_a_release_does_not_count_as_in_use(self):
+        gate.set_override(self.dir, 3)
+        ghost = self.request("ghost")
+        gate.enter(self.dir, ghost, 3, self.clock - timedelta(minutes=1))
+        state = json.loads((self.dir / "state.json").read_text(encoding="utf-8"))
+        state["held"] = []
+        (self.dir / "state.json").write_text(json.dumps(state), encoding="utf-8")
+        self.busy(2, 40)
+        self.assertEqual(self.tune()["minutes"], 0)
+
+    def test_the_count_stays_between_one_and_eight(self):
+        gate.set_override(self.dir, 8)
+        self.busy(8, 40)
+        self.assertEqual(self.tune()["to"], 8)
+        gate.set_override(self.dir, 1)
+        self.busy(1, 40, maxed=40)
+        self.assertEqual(self.tune()["to"], 1)
+
+    def test_a_pinned_count_is_left_alone(self):
+        gate.set_override(self.dir, 3, pinned=True)
+        self.busy(3, 40)
+        d = self.tune()
+        self.assertEqual((d["from"], d["to"], d["reason"]), (3, 3, "pinned"))
+        self.assertEqual(gate.limit(self.dir, NOW)["value"], 3)
+
+    def test_tune_starts_from_the_measured_count_when_nothing_overrides_it(self):
+        self.dir.mkdir(parents=True)
+        self.busy(2, 40)
+        d = self.tune(measure=lambda: {"value": 2, "measured": True})
+        self.assertEqual((d["from"], d["to"]), (2, 3))
+        self.assertEqual(gate.limit(self.dir, NOW)["value"], 3)
+
+    def test_each_decision_is_kept_in_the_gate(self):
+        gate.set_override(self.dir, 3)
+        self.busy(3, 40)
+        d = self.tune()
+        self.assertEqual(json.loads((self.dir / "limit.json").read_text(encoding="utf-8"))["tuned"], d)
+        self.assertEqual([e for e in gate.events(self.dir) if e["event"] == "tuned"], [{"event": "tuned", **d}])
+        self.assertEqual(d["at"], NOW.isoformat())
+
+
+class Cli(Gate):
+    def cli(self, *argv):
+        r = subprocess.run([sys.executable, "-I", str(SCRIPT), "--gate", str(self.dir), *argv],
+                           capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)
+
+    def test_tokens_tune_prints_its_decision(self):
+        samples = self.dir.parent / "resources"
+        samples.mkdir()
+        gate.set_override(self.dir, 3)
+        d = self.cli("--samples", str(samples), "tokens", "tune")
+        self.assertEqual(set(d), {"from", "to", "minutes", "share", "at", "reason"})
+        self.assertEqual((d["from"], d["to"]), (3, 3))
+
+    def test_tokens_pin_holds_the_count_and_auto_clears_it(self):
+        self.assertEqual(self.cli("tokens", "2", "--pin")["value"], 2)
+        self.assertTrue(json.loads((self.dir / "limit.json").read_text(encoding="utf-8"))["pinned"])
+        self.cli("tokens", "auto")
+        cfg = json.loads((self.dir / "limit.json").read_text(encoding="utf-8"))
+        self.assertEqual((cfg["override"], cfg["pinned"]), (None, False))
+
+    def test_a_count_set_without_pin_stays_tunable(self):
+        self.cli("tokens", "2", "--pin")
+        self.cli("tokens", "4")
+        self.assertFalse(json.loads((self.dir / "limit.json").read_text(encoding="utf-8"))["pinned"])
+
+    def test_status_json_has_the_tokens_holders_waiters_pin_and_last_tune(self):
+        gate.set_override(self.dir, 1)
+        self.enter(self.request("h", owner="RDMST-1"), datetime.now(timezone.utc))
+        s = self.cli("status", "--json")
+        self.assertEqual(s["tokens"]["value"], 1)
+        self.assertEqual([r["owner"] for r in s["held"]], ["RDMST-1"])
+        self.assertEqual((s["waiting"], s["pinned"], s["tuned"]), ([], False, None))
+
+
 class Run(Gate):
     def run_gate(self, *argv, env=None):
         cmd = [sys.executable, "-I", str(SCRIPT), "run", "--gate", str(self.dir), "--poll", "0.2", *argv]
@@ -220,6 +443,13 @@ class Run(Gate):
         _, err = p.communicate(timeout=30)
         self.assertEqual(p.returncode, 0, err)
         self.assertEqual(len(gate.snapshot(self.dir, datetime.now(timezone.utc))["held"]), 1)
+
+    def test_run_takes_its_owner_from_the_flag(self):
+        gate.set_override(self.dir, 1)
+        p = self.run_gate("--owner", "RDMST-7", "--", sys.executable, "-c", "pass")
+        _, err = p.communicate(timeout=60)
+        self.assertEqual(p.returncode, 0, err)
+        self.assertEqual([e.get("owner") for e in gate.events(self.dir)], ["RDMST-7", "RDMST-7"])
 
     def test_a_command_that_cannot_start_releases_the_token(self):
         gate.set_override(self.dir, 1)
