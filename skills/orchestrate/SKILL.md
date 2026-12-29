@@ -49,9 +49,11 @@ Measured on 2026-12-28 unless dated otherwise (`~/.claude/orchestrations/_redesi
 - A scheduled task runs on the model set when it was created (Haiku without one), in the permission mode its result
   names; its runs are unattended sessions that stay in the sidebar until archived.
 - The app refuses to archive a session with live background work.
-- The notes folders are under `%LOCALAPPDATA%\Claude-Data\<profile>\side-session-notes\`
-  (`ls -d "$LOCALAPPDATA"/Claude-Data/*/side-session-notes`); yours is `<that root>\<your local_ id>\`.
-  `%APPDATA%\Claude\side-session-notes\` is a stale copy the app does not read.
+- The app names the family folder in every started session's prompt ("Shared notes folder"). Since 2026-12-29 it is
+  `%LOCALAPPDATA%\Claude-3p\side-session-notes\<your local_ id>\`, created when your first worker starts: create it
+  yourself at Start. Earlier orchestrations keep `%LOCALAPPDATA%\Claude-Data\<profile>\side-session-notes\`, which
+  works because briefs pass the absolute path. When a worker's first note says its prompt names another folder, move
+  the family's files there and fix `Family notes`. `%APPDATA%\Claude\side-session-notes\` is a stale copy.
 
 ## Start
 
